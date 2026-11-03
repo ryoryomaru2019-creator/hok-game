@@ -713,10 +713,47 @@ export class GameRenderer {
         }
         ctx.stroke();
       } else {
-        // ヒラメ用: 小魚 (青銀の獲物)
+        // ヒラメ用: 白銀とシアンの光沢を持つ小魚（背景に埋もれず鮮明に視認可能）
+        const grad = ctx.createLinearGradient(-10, -5, 10, 5);
+        grad.addColorStop(0, '#ffffff');
+        grad.addColorStop(0.4, '#38bdf8');
+        grad.addColorStop(1, '#0284c7');
+        ctx.fillStyle = grad;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
+
+        // 魚体
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 11, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // 尾びれ
+        const tailWiggle = Math.sin(Date.now() * 0.015) * 2;
         ctx.fillStyle = '#38bdf8';
         ctx.beginPath();
-        ctx.ellipse(0, 0, 10, 4, 0, 0, Math.PI * 2);
+        ctx.moveTo(-9, 0);
+        ctx.lineTo(-15, -5 + tailWiggle);
+        ctx.lineTo(-13, 0);
+        ctx.lineTo(-15, 5 + tailWiggle);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // つぶらな目 (黒丸 + 白ハイライト)
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(6, -1.8, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(6.6, -2.3, 0.7, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 魚体の光沢ハイライト & 泡
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+        ctx.beginPath();
+        ctx.ellipse(1, -2, 4, 1.2, -0.2, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();

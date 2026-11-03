@@ -163,6 +163,7 @@ window.addEventListener('DOMContentLoaded', () => {
     feedKareiBtn: document.getElementById('feedKareiBtn'),
     feedHirameBtn: document.getElementById('feedHirameBtn'),
     baitStockBadge: document.getElementById('baitStockBadge'),
+    baitStockBadgeHirame: document.getElementById('baitStockBadgeHirame'),
     bucketKarei: document.getElementById('bucketKarei'),
     bucketHirame: document.getElementById('bucketHirame'),
     countdownOverlay: document.getElementById('countdownOverlay'),
@@ -2254,7 +2255,9 @@ window.addEventListener('DOMContentLoaded', () => {
       dom.hudTimeVal.innerText = game.timeLeft;
       dom.hudScoreVal.innerText = game.score;
       dom.hudComboVal.innerText = game.combo;
-      dom.baitStockBadge.innerText = game.baitStock;
+      if (dom.baitStockBadge) dom.baitStockBadge.innerText = game.baitStock;
+      if (dom.baitStockBadgeHirame) dom.baitStockBadgeHirame.innerText = game.baitStock;
+      document.querySelectorAll('.bait-stock-badge').forEach(b => { b.innerText = game.baitStock; });
 
       if (game.timeLeft <= 10) {
         dom.hudTimeVal.classList.add('hud-time-alert');

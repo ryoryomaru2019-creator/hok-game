@@ -355,7 +355,7 @@ export const DEFAULT_CHARACTER_SETTINGS = {
     sizeScale: 1.0,
     beginnerAlert: true,
     weight: 20,
-    scoreThreshold: 150,
+    scoreThreshold: 0,
     spawnCondition: { ...DEFAULT_SPAWN_CONDITION },
     ambientTrigger: { ...DEFAULT_AMBIENT_TRIGGER }
   },
@@ -372,7 +372,7 @@ export const DEFAULT_CHARACTER_SETTINGS = {
     sizeScale: 1.0,
     beginnerAlert: true,
     weight: 20,
-    scoreThreshold: 150,
+    scoreThreshold: 0,
     spawnCondition: { ...DEFAULT_SPAWN_CONDITION },
     ambientTrigger: { ...DEFAULT_AMBIENT_TRIGGER }
   },
@@ -389,7 +389,7 @@ export const DEFAULT_CHARACTER_SETTINGS = {
     sizeScale: 1.0,
     beginnerAlert: true,
     weight: 20,
-    scoreThreshold: 150,
+    scoreThreshold: 0,
     spawnCondition: { ...DEFAULT_SPAWN_CONDITION },
     ambientTrigger: { ...DEFAULT_AMBIENT_TRIGGER }
   },
@@ -406,7 +406,7 @@ export const DEFAULT_CHARACTER_SETTINGS = {
     sizeScale: 1.0,
     beginnerAlert: false,
     weight: 20,
-    scoreThreshold: 150,
+    scoreThreshold: 0,
     spawnCondition: { ...DEFAULT_SPAWN_CONDITION },
     ambientTrigger: { ...DEFAULT_AMBIENT_TRIGGER }
   },
@@ -423,7 +423,7 @@ export const DEFAULT_CHARACTER_SETTINGS = {
     sizeScale: 1.0,
     beginnerAlert: false,
     weight: 20,
-    scoreThreshold: 150,
+    scoreThreshold: 0,
     spawnCondition: { ...DEFAULT_SPAWN_CONDITION },
     ambientTrigger: { ...DEFAULT_AMBIENT_TRIGGER }
   },
@@ -440,7 +440,7 @@ export const DEFAULT_CHARACTER_SETTINGS = {
     sizeScale: 1.0,
     beginnerAlert: false,
     weight: 20,
-    scoreThreshold: 200,
+    scoreThreshold: 0,
     spawnCondition: { ...DEFAULT_SPAWN_CONDITION },
     ambientTrigger: {
       enabled: true,
@@ -464,7 +464,7 @@ export const DEFAULT_CHARACTER_SETTINGS = {
     sizeScale: 1.0,
     beginnerAlert: false,
     weight: 20,
-    scoreThreshold: 150,
+    scoreThreshold: 0,
     spawnCondition: { ...DEFAULT_SPAWN_CONDITION },
     ambientTrigger: { ...DEFAULT_AMBIENT_TRIGGER }
   },
@@ -481,7 +481,7 @@ export const DEFAULT_CHARACTER_SETTINGS = {
     sizeScale: 1.0,
     beginnerAlert: false,
     weight: 20,
-    scoreThreshold: 150,
+    scoreThreshold: 0,
     spawnCondition: { ...DEFAULT_SPAWN_CONDITION },
     ambientTrigger: { ...DEFAULT_AMBIENT_TRIGGER }
   }

@@ -1346,7 +1346,17 @@ export class Game {
     this.safeBottom = safeBottom;
   }
 
-  // ゲーム開始時の初期出現（画面全体に上下左右広く均等分散配置し、ゆっくり優雅に泳ぎ始める）
+  // キャラクター別の画面内生息数を集計
+  getFishCountsByType() {
+    const counts = {};
+    for (const f of this.fishes) {
+      if (f.isDead || f.isCaptured || f.state === 'fleeing_temp') continue;
+      counts[f.type] = (counts[f.type] || 0) + 1;
+    }
+    return counts;
+  }
+
+  // ゲーム開始時の初期出現（管理コンソールの各キャラ目標数・重みを反映し、画面全体に均等分散配置）
   spawnGameStartFishes() {
     this.fishes = [];
     const bounds = {
@@ -1356,83 +1366,62 @@ export class Game {
       safeBottom: this.safeBottom
     };
     const activeCfg = this.getActiveDevConfig();
-    const startCfg = activeCfg?.startConfig || DEFAULT_START_CONFIG;
-
     const maxScreen = activeCfg?.maxScreenFishes != null ? Math.max(0, Math.min(100, Number(activeCfg.maxScreenFishes))) : 20;
     if (maxScreen === 0) {
       this.fishes = [];
       return;
     }
 
-    const kareiCount = Math.max(0, startCfg.startKareiCount !== undefined ? Number(startCfg.startKareiCount) : 4);
-    const hirameCount = Math.max(0, startCfg.startHirameCount !== undefined ? Number(startCfg.startHirameCount) : 4);
-    const distTypeCount = Math.max(0, startCfg.startDisturberTypeCount !== undefined ? Number(startCfg.startDisturberTypeCount) : 3);
-    const distCountPerType = Math.max(0, startCfg.startDisturberCountPerType !== undefined ? Number(startCfg.startDisturberCountPerType) : 2);
+    const isKareiMode = (this.mode === MODES.KAREI);
+    const isHirameMode = (this.mode === MODES.HIRAME);
 
-    // カレイ系候補 (バケツA所属 ＆ 出現条件OFF ＆ スコア閾値0以下のキャラのみ)
-    const kareiCandidates = [FISH_TYPES.KAREI, FISH_TYPES.KANJI_KAREI_1, FISH_TYPES.KANJI_KAREI_2]
-      .filter(id => !activeCfg?.characters?.[id]?.spawnCondition?.enabled && (activeCfg?.characters?.[id]?.scoreThreshold || 0) <= 0);
+    // 出現条件OFFかつスコア閾値0以下の全キャラ候補を収集
+    const eligibleChars = [];
     if (activeCfg?.characters) {
-      for (const [id, c] of Object.entries(activeCfg.characters)) {
-        if ((c.role === 'bucketA' || (!c.role?.startsWith('bucket') && id.includes('karei'))) && !c.spawnCondition?.enabled && (c.scoreThreshold || 0) <= 0 && !kareiCandidates.includes(id)) {
-          kareiCandidates.push(id);
-        }
+      for (const [id, cfg] of Object.entries(activeCfg.characters)) {
+        if (cfg.spawnCondition?.enabled) continue;
+        const threshold = cfg.scoreThreshold != null ? cfg.scoreThreshold : 0;
+        if (threshold > 0) continue;
+        const weight = cfg.weight != null ? cfg.weight : 20;
+        if (weight <= 0) continue;
+        const count = Math.max(1, Number(cfg.count ?? 2));
+        eligibleChars.push({ id, cfg, count, weight });
       }
     }
-    if (kareiCandidates.length === 0) kareiCandidates.push(FISH_TYPES.KAREI);
 
-    // ヒラメ系候補 (バケツB所属 ＆ 出現条件OFF ＆ スコア閾値0以下のキャラのみ)
-    const hirameCandidates = [FISH_TYPES.HIRAME, FISH_TYPES.KANJI_HIRAME]
-      .filter(id => !activeCfg?.characters?.[id]?.spawnCondition?.enabled && (activeCfg?.characters?.[id]?.scoreThreshold || 0) <= 0);
-    if (activeCfg?.characters) {
-      for (const [id, c] of Object.entries(activeCfg.characters)) {
-        if ((c.role === 'bucketB' || (!c.role?.startsWith('bucket') && id.includes('hirame'))) && !c.spawnCondition?.enabled && (c.scoreThreshold || 0) <= 0 && !hirameCandidates.includes(id)) {
-          hirameCandidates.push(id);
-        }
+    // デフォルト補完（もし設定が空の場合）
+    if (eligibleChars.length === 0) {
+      if (isKareiMode) eligibleChars.push({ id: FISH_TYPES.KAREI, count: 4, weight: 20 });
+      else if (isHirameMode) eligibleChars.push({ id: FISH_TYPES.HIRAME, count: 4, weight: 20 });
+      else {
+        eligibleChars.push({ id: FISH_TYPES.KAREI, count: 4, weight: 20 });
+        eligibleChars.push({ id: FISH_TYPES.HIRAME, count: 4, weight: 20 });
       }
     }
-    if (hirameCandidates.length === 0) hirameCandidates.push(FISH_TYPES.HIRAME);
 
-    // 邪魔キャラ候補 (出現条件OFF ＆ スコア閾値0以下のキャラのみ)
-    const disturberTypes = [FISH_TYPES.OCTOPUS, FISH_TYPES.SQUID, FISH_TYPES.STINGRAY, FISH_TYPES.AJI_OPEN, FISH_TYPES.SHITABIRAME]
-      .filter(id => !activeCfg?.characters?.[id]?.spawnCondition?.enabled && (activeCfg?.characters?.[id]?.scoreThreshold || 0) <= 0);
-
+    // 各キャラの目標表示数（count）に応じて初期配置プールを構築
     let fishesToSpawn = [];
-
-    // 1. カレイ系ターゲット (候補が存在する場合のみ)
-    if (kareiCandidates.length > 0) {
-      for (let i = 0; i < kareiCount; i++) {
-        fishesToSpawn.push(kareiCandidates[i % kareiCandidates.length]);
+    for (const char of eligibleChars) {
+      // 画面表示上限 maxScreen に対して過剰にならないよう適正割合で初期配分
+      const num = Math.min(char.count, Math.max(1, Math.round(char.count)));
+      for (let i = 0; i < num; i++) {
+        fishesToSpawn.push(char.id);
       }
     }
-
-    // 2. ヒラメ系ターゲット (候補が存在する場合のみ)
-    if (hirameCandidates.length > 0) {
-      for (let i = 0; i < hirameCount; i++) {
-        fishesToSpawn.push(hirameCandidates[i % hirameCandidates.length]);
-      }
-    }
-
-    // 3. 邪魔キャラ (出現条件OFFのキャラから選出)
-    if (disturberTypes.length > 0) {
-      const shuffledDisturbers = [...disturberTypes].sort(() => Math.random() - 0.5);
-      const selectedDisturberTypes = shuffledDisturbers.slice(0, distTypeCount);
-      for (const dt of selectedDisturberTypes) {
-        for (let i = 0; i < distCountPerType; i++) {
-          fishesToSpawn.push(dt);
-        }
-      }
-    }
-
-    // 徹底防御: 出現条件ONのキャラを完全に除外
-    fishesToSpawn = fishesToSpawn.filter(id => !activeCfg?.characters?.[id]?.spawnCondition?.enabled);
 
     // ランダム順にシャッフル
     fishesToSpawn.sort(() => Math.random() - 0.5);
 
-    // １画面キャラ表示数設定で上限クリップ
+    // 画面表示上限 maxScreen でクリップ
     if (fishesToSpawn.length > maxScreen) {
       fishesToSpawn = fishesToSpawn.slice(0, maxScreen);
+    }
+
+    // もしターゲット魚が1匹も含まれていない場合は、先頭をモード対応のターゲット魚に差し替え（詰み防止）
+    const targetType = isHirameMode ? FISH_TYPES.HIRAME : FISH_TYPES.KAREI;
+    const hasTarget = fishesToSpawn.some(type => isTargetForMode(type, this.mode, activeCfg));
+    if (!hasTarget && fishesToSpawn.length > 0) {
+      fishesToSpawn[0] = targetType;
     }
 
     const total = fishesToSpawn.length;
@@ -1473,7 +1462,7 @@ export class Game {
       ? Math.max(0, Math.min(100, Number(activeCfg.chaosFeverConfig.maxScreenFishes)))
       : Math.max(baseTarget * 2, 70);
     const maxCount = this.isFeverTime ? feverLimit : baseTarget;
-    if (maxCount === 0) return;
+    if (maxCount === 0 || count <= 0) return;
 
     const pickWeighted = (candidates, fallback) => {
       if (!candidates || candidates.length === 0) return fallback;
@@ -1501,7 +1490,6 @@ export class Game {
         const weight = cfg.weight != null ? cfg.weight : 20;
         if (weight <= 0) continue;
 
-        // モード別の正解ターゲット判定
         const isKareiFish = (id === FISH_TYPES.KAREI || id === FISH_TYPES.KANJI_KAREI_1 || id === FISH_TYPES.KANJI_KAREI_2 || cfg.role === 'bucketA');
         const isHirameFish = (id === FISH_TYPES.HIRAME || id === FISH_TYPES.KANJI_HIRAME || cfg.role === 'bucketB');
 
@@ -1541,29 +1529,13 @@ export class Game {
       ? Math.max(0, Math.min(100, Number(activeCfg.chaosFeverConfig.maxScreenFishes)))
       : Math.max(baseTarget * 2, 70);
     const maxCount = this.isFeverTime ? feverLimit : baseTarget;
-    if (maxCount === 0) return;
+    if (maxCount === 0 || count <= 0) return;
 
-    const pickWeighted = (candidates, fallback) => {
-      if (!candidates || candidates.length === 0) return fallback;
-      const totalWeight = candidates.reduce((sum, c) => sum + (c.weight > 0 ? c.weight : 20), 0);
-      if (totalWeight <= 0) return candidates[0].type || fallback;
-      let rand = Math.random() * totalWeight;
-      for (const c of candidates) {
-        const w = c.weight > 0 ? c.weight : 20;
-        if (rand < w) return c.type;
-        rand -= w;
-      }
-      return candidates[0].type || fallback;
-    };
+    // 現在の画面内キャラ別生息数を集計
+    const currentCounts = this.getFishCountsByType();
 
-    // キャラクター候補を分類（出現条件OFFかつスコア閾値到達済みのキャラ）
-    const kareiCandidates = [];
-    const hirameCandidates = [];
-    const disturberCandidates = [];
-
-    const isKareiMode = (this.mode === MODES.KAREI);
-    const isHirameMode = (this.mode === MODES.HIRAME);
-
+    // 出現可能なキャラクター候補を分析（出現条件OFF ＆ スコア閾値到達済み）
+    const candidates = [];
     if (activeCfg?.characters) {
       for (const [id, cfg] of Object.entries(activeCfg.characters)) {
         if (cfg.spawnCondition?.enabled) continue;
@@ -1572,57 +1544,65 @@ export class Game {
         const weight = cfg.weight != null ? cfg.weight : 20;
         if (weight <= 0) continue;
 
-        const isKareiType = (id === FISH_TYPES.KAREI || id === FISH_TYPES.KANJI_KAREI_1 || id === FISH_TYPES.KANJI_KAREI_2 || cfg.role === 'bucketA');
-        const isHirameType = (id === FISH_TYPES.HIRAME || id === FISH_TYPES.KANJI_HIRAME || cfg.role === 'bucketB');
+        const desired = Math.max(1, Number(cfg.count ?? 2));
+        const current = currentCounts[id] || 0;
+        const deficit = Math.max(0, desired - current);
 
-        if (isKareiType) {
-          kareiCandidates.push({ type: id, weight });
-        } else if (isHirameType) {
-          hirameCandidates.push({ type: id, weight });
-        } else if (cfg.role === 'disturber' || id === FISH_TYPES.OCTOPUS || id === FISH_TYPES.SQUID || id === FISH_TYPES.STINGRAY || id === FISH_TYPES.AJI_OPEN || id === FISH_TYPES.SHITABIRAME) {
-          disturberCandidates.push({ type: id, weight });
-        }
+        candidates.push({
+          id,
+          cfg,
+          desired,
+          current,
+          deficit,
+          weight
+        });
       }
     }
 
-    if (kareiCandidates.length === 0) kareiCandidates.push({ type: FISH_TYPES.KAREI, weight: 20 });
-    if (hirameCandidates.length === 0) hirameCandidates.push({ type: FISH_TYPES.HIRAME, weight: 20 });
-
-    // ぶーちゃん（出現条件OFF時のみ低確率で全モードに出現）
-    const booCfg = activeCfg?.characters?.[FISH_TYPES.BOO_CHAN];
-    const booThreshold = booCfg?.scoreThreshold != null ? booCfg.scoreThreshold : 0;
-    const booChanAvailable = !booCfg?.spawnCondition?.enabled && (this.score >= booThreshold || this.isFeverTime);
-
-    const obstacleRate = (activeCfg?.obstacleRate != null ? activeCfg.obstacleRate / 100 : 0.25);
-    const spawnDisturberChance = this.isFeverTime ? 0.35 : obstacleRate;
+    if (candidates.length === 0) {
+      const fallback = (this.mode === MODES.HIRAME) ? FISH_TYPES.HIRAME : FISH_TYPES.KAREI;
+      candidates.push({ id: fallback, desired: 4, current: 0, deficit: 4, weight: 20 });
+    }
 
     for (let i = 0; i < count; i++) {
       if (this.fishes.length >= maxCount) break;
-      let type;
-      if (disturberCandidates.length > 0 && Math.random() < spawnDisturberChance) {
-        type = pickWeighted(disturberCandidates, disturberCandidates[0]?.type);
-      } else {
-        // まれにぶーちゃんが出現（条件OFF時、約7%）
-        if (booChanAvailable && Math.random() < 0.07) {
-          type = FISH_TYPES.BOO_CHAN;
-        } else if (isKareiMode) {
-          // カレイ派：カレイ系(約58%)とヒラメ系オトリ(約42%)
-          const isKarei = Math.random() < 0.58;
-          type = isKarei ? pickWeighted(kareiCandidates, FISH_TYPES.KAREI) : pickWeighted(hirameCandidates, FISH_TYPES.HIRAME);
-        } else if (isHirameMode) {
-          // ヒラメ派：ヒラメ系(約58%)とカレイ系オトリ(約42%)
-          const isHirame = Math.random() < 0.58;
-          type = isHirame ? pickWeighted(hirameCandidates, FISH_TYPES.HIRAME) : pickWeighted(kareiCandidates, FISH_TYPES.KAREI);
-        } else {
-          // ヒライ派：両方がターゲット（50% / 50%）
-          const isKarei = Math.random() < 0.5;
-          type = isKarei ? pickWeighted(kareiCandidates, FISH_TYPES.KAREI) : pickWeighted(hirameCandidates, FISH_TYPES.HIRAME);
+
+      // 1. 目標数に対して不足（deficit > 0）しているキャラを優先抽出
+      const deficitCandidates = candidates.filter(c => c.deficit > 0);
+      let selectedCharId = null;
+
+      if (deficitCandidates.length > 0) {
+        // 不足数 × 出現重みによる加重抽選（管理コンソールの設定がリアルタイムに水槽へ反映される）
+        const totalWeight = deficitCandidates.reduce((sum, c) => sum + (c.deficit * c.weight), 0);
+        let rand = Math.random() * totalWeight;
+        for (const c of deficitCandidates) {
+          const w = c.deficit * c.weight;
+          if (rand < w) {
+            selectedCharId = c.id;
+            c.deficit = Math.max(0, c.deficit - 1);
+            break;
+          }
+          rand -= w;
         }
+        if (!selectedCharId) selectedCharId = deficitCandidates[0].id;
+      } else {
+        // 全キャラが目標数を満たしている場合は、出現重み（weight）のみで加重抽選
+        const totalWeight = candidates.reduce((sum, c) => sum + c.weight, 0);
+        let rand = Math.random() * totalWeight;
+        for (const c of candidates) {
+          if (rand < c.weight) {
+            selectedCharId = c.id;
+            break;
+          }
+          rand -= c.weight;
+        }
+        if (!selectedCharId) selectedCharId = candidates[0].id;
       }
-      if (!type || activeCfg?.characters?.[type]?.spawnCondition?.enabled) {
-        continue;
+
+      if (selectedCharId) {
+        this.fishes.push(new Fish(selectedCharId, bounds, activeCfg, this.mode, { isInitial }));
+        currentCounts[selectedCharId] = (currentCounts[selectedCharId] || 0) + 1;
       }
-      this.fishes.push(new Fish(type, bounds, activeCfg, this.mode, { isInitial }));
     }
   }
 
@@ -1844,15 +1824,17 @@ export class Game {
 
     if (this.state === GAME_STATES.PLAYING && maxCount > 0) {
       const minThreshold = activeCfg?.minTargetThreshold ?? 2;
-      const refillCount = activeCfg?.refillTargetCount ?? 6;
-      if (this.getTargetFishCount() <= minThreshold && this.fishes.length < maxCount) {
-        this.spawnTargetFishes(Math.min(refillCount, maxCount - this.fishes.length));
+      const currentTargetCount = this.getTargetFishCount();
+      // ターゲット枯渇防止：ターゲット魚が下限閾値以下になった場合のみ、最低限必要な数（救済補充）を追加
+      if (currentTargetCount <= minThreshold && this.fishes.length < maxCount) {
+        const rescueNeeded = Math.max(1, (minThreshold + 1) - currentTargetCount);
+        this.spawnTargetFishes(Math.min(rescueNeeded, maxCount - this.fishes.length));
       }
-    }
 
-    // 魚の総数が減ったら補充（ラスト10秒フィーバー中は画面を埋め尽くすため上限を倍増！）
-    if (this.state === GAME_STATES.PLAYING && maxCount > 0 && this.fishes.length < maxCount) {
-      this.spawnFishes(Math.min(this.isFeverTime ? 8 : 4, maxCount - this.fishes.length));
+      // 画面内の空き枠は、各キャラの目標表示数（count）と重みに従って不足キャラを優先補充（邪魔キャラ・オトリも設定通り出現）
+      if (this.fishes.length < maxCount) {
+        this.spawnFishes(Math.min(this.isFeverTime ? 8 : 4, maxCount - this.fishes.length));
+      }
     }
 
     // 出現条件チェック (時間・無操作など)
