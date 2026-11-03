@@ -403,13 +403,21 @@
             <div id="paneParamSwim" class="inner-tab-pane hidden">
             <!-- 3. 全てのキャラ共通設定 (個々で設定可能 ＆ 「全てのキャラに適用」ボタン) -->
             <div class="settings-block common-settings-block">
-              <div class="block-header-row">
+              <div class="block-header-row" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                 <div class="block-title">
                   <span>⚙️ 共通設定 (このキャラの個別数値)</span>
                 </div>
-                <button type="button" id="btnApplyCommonToAll" class="btn-batch-apply" title="現在編集中の数値をすべてのキャラクターに一括コピーします">
-                  ⚡ 全てのキャラに適用
-                </button>
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <button type="button" id="btnCharAllModesMain" class="btn-block-header-action" title="選択中キャラの設定値を全3モード（カレイ・ヒラメ・ヒライ）へコピーします">
+                    <span>📃▶</span> 全モードへコピー
+                  </button>
+                  <button type="button" id="btnCharResetDefaultMain" class="btn-block-header-action btn-header-default" title="選択中キャラの設定値をデフォルトに戻します">
+                    <span>↵</span> デフォルトに戻す
+                  </button>
+                  <button type="button" id="btnApplyCommonToAll" class="btn-batch-apply" title="現在編集中の数値をすべてのキャラクターに一括コピーします">
+                    ⚡ 全てのキャラに適用
+                  </button>
+                </div>
               </div>
 
               <!-- キャラのサイズ (新規追加) -->
@@ -575,9 +583,17 @@
 
             <!-- 5. 餌設定 (追加条件 ＆ モーション設定) -->
             <div class="settings-block common-settings-block" style="margin-top: 14px; border: 1px solid rgba(234, 179, 8, 0.4); background: rgba(30, 41, 59, 0.75);">
-              <div class="block-header-row">
+              <div class="block-header-row" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                 <div class="block-title">
                   <span>🪱 餌設定 (追加条件 ＆ 派閥モード選択)</span>
+                </div>
+                <div class="block-header-actions">
+                  <button type="button" id="btnBaitAllModes" class="btn-block-header-action" title="現在の餌設定を全3モード（カレイ・ヒラメ・ヒライ）へコピーします">
+                    <span>📃▶</span> 全モードへコピー
+                  </button>
+                  <button type="button" id="btnBaitResetDefault" class="btn-block-header-action btn-header-default" title="餌設定を初期デフォルト値に戻します">
+                    <span>↵</span> デフォルトに戻す
+                  </button>
                 </div>
               </div>
 
@@ -598,9 +614,9 @@
 
               <!-- 餌の追加条件タイトル -->
               <div style="font-size: 13px; font-weight: 800; color: #38bdf8; margin-bottom: 8px; display:flex; align-items:center; gap:6px;">
-                <span>🎁 餌の追加条件 (それぞれの条件ごとに餌が＋1ずつ追加)</span>
+                <span>🎁 餌の追加条件 ＆ 追加個数設定</span>
               </div>
-              <p class="desc-text" style="margin-bottom: 14px;">※設定値「0」はなし（無効）、「99」はランダム間隔での追加となります。</p>
+              <p class="desc-text" style="margin-bottom: 14px;">※設定値「0」はなし（無効）、「99」はランダム間隔での追加となります。「いずれか」または「両方」の条件判定や、1回あたりの追加個数を自由にカスタマイズできます。</p>
 
               <!-- 条件1: 獲得ポイント数 (pt) -->
               <div class="form-group" style="border-left: 3px solid #38bdf8; padding-left: 10px; margin-bottom: 14px;">
@@ -643,9 +659,9 @@
               </div>
 
               <!-- 条件3: コンボ数 (コンボ) -->
-              <div class="form-group" style="border-left: 3px solid #f472b6; padding-left: 10px; margin-bottom: 16px;">
+              <div class="form-group" style="border-left: 3px solid #f472b6; padding-left: 10px; margin-bottom: 14px;">
                 <div class="label-row">
-                  <label for="baitComboThreshold">３，コンボ数 (連続正解)</label>
+                  <label for="baitComboThreshold">３，コンボ数 (連続正解ボーナス)</label>
                   <span id="baitComboThresholdVal" class="val-pill">10 コンボ</span>
                 </div>
                 <div style="display:flex; align-items:center; gap:8px;">
@@ -659,7 +675,39 @@
                   <button type="button" class="btn-bait-combo-preset btn-micro" data-val="15">15 コンボ</button>
                   <button type="button" class="btn-bait-combo-preset btn-micro" data-val="99">99 (ランダム)</button>
                 </div>
-                <span class="desc-text">連続正解コンボが規定数に達するごとに餌が1つ追加されます。</span>
+                <span class="desc-text">連続正解コンボが規定数に達するごとに餌が追加されます。</span>
+              </div>
+
+              <!-- 条件4: 判定条件 (いずれか / 両方) -->
+              <div class="form-group" style="border-left: 3px solid #eab308; padding-left: 10px; margin-bottom: 14px;">
+                <div class="label-row">
+                  <label style="font-weight: 800; color: #facc15;">４，判定条件 (いずれか／両方)</label>
+                  <span id="baitConditionLogicBadge" class="val-pill" style="background: #eab308; color: #000; font-weight:800;">いずれか (OR)</span>
+                </div>
+                <div class="speed-preset-buttons" id="baitLogicButtonGroup" style="display:flex; gap:8px; margin-top:6px; flex-wrap:wrap;">
+                  <button type="button" class="btn-bait-logic btn-micro active" data-logic="any">⚡ いずれかを達成 (OR)</button>
+                  <button type="button" class="btn-bait-logic btn-micro" data-logic="both">🎯 両方を同時に達成 (AND)</button>
+                </div>
+                <span class="desc-text">「いずれか」はポイントまたは獲得数のどちらかを満たせば餌が追加されます。「両方」はポイントと獲得数の両方の基準を満たした時に餌が追加されます。</span>
+              </div>
+
+              <!-- 条件5: 追加個数 (◯◯個追加) -->
+              <div class="form-group" style="border-left: 3px solid #a855f7; padding-left: 10px; margin-bottom: 16px;">
+                <div class="label-row">
+                  <label for="baitRewardCount" style="font-weight: 800; color: #c084fc;">５，追加個数 (◯◯個追加)</label>
+                  <span id="baitRewardCountVal" class="val-pill" style="background:#a855f7; color:#fff; font-weight:800;">1 個</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <input type="number" id="baitRewardCount" min="1" max="10" step="1" value="1" class="admin-input" style="width: 140px;">
+                  <span style="font-size: 12px; color: #94a3b8;">個 追加</span>
+                </div>
+                <div class="speed-preset-buttons" style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
+                  <button type="button" class="btn-bait-reward-preset btn-micro active" data-val="1">+1 個 (標準)</button>
+                  <button type="button" class="btn-bait-reward-preset btn-micro" data-val="2">+2 個</button>
+                  <button type="button" class="btn-bait-reward-preset btn-micro" data-val="3">+3 個</button>
+                  <button type="button" class="btn-bait-reward-preset btn-micro" data-val="5">+5 個</button>
+                </div>
+                <span class="desc-text">条件達成1回ごとに追加される餌の個数です（1〜10個）。</span>
               </div>
 
               <hr style="border: 0; border-top: 1px solid rgba(255, 255, 255, 0.1); margin: 16px 0;">

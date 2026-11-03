@@ -203,10 +203,12 @@ export const DEFAULT_BAIT_CONFIG = {
   pointThreshold: 1000,    // 1. pt (0: なし, 99: ランダム, デフォルト: 1000)
   targetCountThreshold: 15,// 2. ターゲット獲得数 (0: なし, 99: ランダム, デフォルト: 15)
   comboThreshold: 10,      // 3. コンボ数 (0: なし, 99: ランダム, デフォルト: 10)
+  conditionLogic: 'any',   // 4. 判定条件: 'any' (いずれか / OR) | 'both' (両方 / AND)
+  rewardCount: 1,          // 5. 追加個数 (1〜10個, デフォルト: 1個)
   modeConfigs: {
-    karei: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10 },
-    hirame: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10 },
-    hirai: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10 }
+    karei: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10, conditionLogic: 'any', rewardCount: 1 },
+    hirame: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10, conditionLogic: 'any', rewardCount: 1 },
+    hirai: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10, conditionLogic: 'any', rewardCount: 1 }
   }
 };
 
@@ -257,6 +259,13 @@ export const DEFAULT_TEXT_CONFIG = {
     en: '★ {combo} COMBO!! (Bait+1) ★',
     ko: '★ {combo} COMBO!! (미끼+1) ★',
     zh: '★ {combo} COMBO!! (鱼饵+1) ★'
+  },
+  // 4b. 餌追加演出: pt & ターゲット獲得両方達成時 ({count}, {pt}, {targetCount})
+  baitRewardBoth: {
+    ja: '🪱 餌+{count} ({pt}pt & {targetCount}匹達成!)',
+    en: '🪱 Bait+{count} ({pt}pt & {targetCount} Catches!)',
+    ko: '🪱 미끼+{count} ({pt}pt & {targetCount}마리 달성!)',
+    zh: '🪱 鱼饵+{count} ({pt}pt & {targetCount}条达成!)'
   },
   // 5. 名無しユーザーのデフォルト登録名
   anonymousName: {

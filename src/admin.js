@@ -2667,6 +2667,16 @@ window.addEventListener('DOMContentLoaded', () => {
   const baitComboThresholdVal = document.getElementById('baitComboThresholdVal');
   const baitComboPresetButtons = document.querySelectorAll('.btn-bait-combo-preset');
 
+  const baitConditionLogicBadge = document.getElementById('baitConditionLogicBadge');
+  const baitLogicButtons = document.querySelectorAll('.btn-bait-logic');
+
+  const baitRewardCount = document.getElementById('baitRewardCount');
+  const baitRewardCountVal = document.getElementById('baitRewardCountVal');
+  const baitRewardPresetButtons = document.querySelectorAll('.btn-bait-reward-preset');
+
+  const btnBaitAllModes = document.getElementById('btnBaitAllModes');
+  const btnBaitResetDefault = document.getElementById('btnBaitResetDefault');
+
   let currentBaitScope = 'all'; // 'all' | 'karei' | 'hirame' | 'hirai'
 
   function getBaitConfigForScope(scope = currentBaitScope) {
@@ -2676,9 +2686,9 @@ window.addEventListener('DOMContentLoaded', () => {
     const bCfg = currentConfig.baitConfig;
     if (!bCfg.modeConfigs) {
       bCfg.modeConfigs = {
-        karei: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10 },
-        hirame: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10 },
-        hirai: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10 }
+        karei: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10, conditionLogic: 'any', rewardCount: 1 },
+        hirame: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10, conditionLogic: 'any', rewardCount: 1 },
+        hirai: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10, conditionLogic: 'any', rewardCount: 1 }
       };
     }
     if (scope === 'all') {
@@ -2734,6 +2744,26 @@ window.addEventListener('DOMContentLoaded', () => {
       });
     }
 
+    // 4. 判定条件 (いずれか / 両方)
+    const logicVal = cfg.conditionLogic || 'any';
+    if (baitConditionLogicBadge) {
+      baitConditionLogicBadge.innerText = logicVal === 'both' ? '両方を達成 (AND)' : 'いずれか (OR)';
+      baitConditionLogicBadge.style.background = logicVal === 'both' ? '#38bdf8' : '#eab308';
+    }
+    baitLogicButtons.forEach(b => {
+      b.classList.toggle('active', b.dataset.logic === logicVal);
+    });
+
+    // 5. 追加個数 (1〜10個)
+    const rVal = Math.max(1, Math.min(10, Number(cfg.rewardCount || 1)));
+    if (baitRewardCount && baitRewardCountVal) {
+      baitRewardCount.value = rVal;
+      baitRewardCountVal.innerText = `${rVal} 個`;
+      baitRewardPresetButtons.forEach(b => {
+        b.classList.toggle('active', parseInt(b.dataset.val, 10) === rVal);
+      });
+    }
+
     // モードスコープバッジ & ボタン
     const scopeNames = {
       all: '全て共通',
@@ -2757,26 +2787,33 @@ window.addEventListener('DOMContentLoaded', () => {
     const bCfg = currentConfig.baitConfig;
     if (!bCfg.modeConfigs) {
       bCfg.modeConfigs = {
-        karei: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10 },
-        hirame: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10 },
-        hirai: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10 }
+        karei: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10, conditionLogic: 'any', rewardCount: 1 },
+        hirame: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10, conditionLogic: 'any', rewardCount: 1 },
+        hirai: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10, conditionLogic: 'any', rewardCount: 1 }
       };
     }
 
-    const num = Math.max(0, parseInt(val, 10) || 0);
+    let parsedVal = val;
+    if (field === 'conditionLogic') {
+      parsedVal = val === 'both' ? 'both' : 'any';
+    } else if (field === 'rewardCount') {
+      parsedVal = Math.max(1, Math.min(10, parseInt(val, 10) || 1));
+    } else {
+      parsedVal = Math.max(0, parseInt(val, 10) || 0);
+    }
 
     if (currentBaitScope === 'all') {
-      bCfg[field] = num;
+      bCfg[field] = parsedVal;
       bCfg.targetScope = 'all';
       // 全モードにも一括反映
       ['karei', 'hirame', 'hirai'].forEach(m => {
         if (!bCfg.modeConfigs[m]) bCfg.modeConfigs[m] = {};
-        bCfg.modeConfigs[m][field] = num;
+        bCfg.modeConfigs[m][field] = parsedVal;
       });
     } else {
       bCfg.targetScope = 'custom';
       if (!bCfg.modeConfigs[currentBaitScope]) bCfg.modeConfigs[currentBaitScope] = {};
-      bCfg.modeConfigs[currentBaitScope][field] = num;
+      bCfg.modeConfigs[currentBaitScope][field] = parsedVal;
     }
 
     updateBaitConditionUI();
@@ -2871,6 +2908,152 @@ window.addEventListener('DOMContentLoaded', () => {
       setBaitConditionVal('comboThreshold', btn.dataset.val);
       try { sound.init(); sound.playTap(); } catch (e) { }
     });
+  });
+
+  // 判定条件ボタン (いずれか / 両方)
+  baitLogicButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const logic = btn.dataset.logic || 'any';
+      setBaitConditionVal('conditionLogic', logic);
+      try { sound.init(); sound.playTap(); } catch (e) { }
+    });
+  });
+
+  // 追加個数
+  baitRewardCount?.addEventListener('input', (e) => {
+    setBaitConditionVal('rewardCount', e.target.value);
+  });
+  baitRewardPresetButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const v = btn.dataset.val;
+      setBaitConditionVal('rewardCount', v);
+      try { sound.init(); sound.playTap(); } catch (e) { }
+    });
+  });
+
+  // 餌設定ブロックヘッダー: 「全モードへコピー」ボタン
+  btnBaitAllModes?.addEventListener('click', async () => {
+    const scopeNames = { all: '全て共通', karei: 'カレイ派', hirame: 'ヒラメ派', hirai: 'ヒライ派' };
+    const ok = await showAdminConfirm({
+      title: '餌設定の全モードコピー',
+      message: `現在選択中【${scopeNames[currentBaitScope] || '設定内容'}】の餌設定（ポイント条件、獲得数条件、判定条件、個数、遊泳速度など）を、全3モード（カレイ・ヒラメ・ヒライ）へ一括コピーしますか？`,
+      icon: '📃▶',
+      confirmText: 'はい (全モードへコピー)',
+      cancelText: 'いいえ (キャンセル)'
+    });
+    if (!ok) return;
+
+    if (!currentConfig.baitConfig) currentConfig.baitConfig = JSON.parse(JSON.stringify(DEFAULT_BAIT_CONFIG));
+    const bCfg = currentConfig.baitConfig;
+    const curValues = currentBaitScope === 'all' ? { ...bCfg } : { ...(bCfg.modeConfigs?.[currentBaitScope] || {}) };
+    
+    // 全モードへ展開
+    ['karei', 'hirame', 'hirai'].forEach(m => {
+      if (!bCfg.modeConfigs[m]) bCfg.modeConfigs[m] = {};
+      bCfg.modeConfigs[m].pointThreshold = curValues.pointThreshold ?? 1000;
+      bCfg.modeConfigs[m].targetCountThreshold = curValues.targetCountThreshold ?? 15;
+      bCfg.modeConfigs[m].comboThreshold = curValues.comboThreshold ?? 10;
+      bCfg.modeConfigs[m].conditionLogic = curValues.conditionLogic || 'any';
+      bCfg.modeConfigs[m].rewardCount = curValues.rewardCount || 1;
+    });
+    bCfg.targetScope = 'all';
+    currentBaitScope = 'all';
+
+    updateBaitConditionUI();
+    saveCurrentConfigToStorage();
+    renderConfigMatrixTable();
+    try { sound.init(); sound.playSuccess(1); } catch (e) { }
+  });
+
+  // 通常画面 共通設定ブロックヘッダー: 「全モードへコピー」ボタン
+  const btnCharAllModesMain = document.getElementById('btnCharAllModesMain');
+  btnCharAllModesMain?.addEventListener('click', async () => {
+    const char = getActiveChar();
+    if (!char) return;
+    const modeNames = { karei: 'カレイ派', hirame: 'ヒラメ派', hirai: 'ヒライ派' };
+    const curMode = currentConfig.activeConfigMode || 'karei';
+    const ok = await showAdminConfirm({
+      title: '全モードへコピー',
+      message: `現在選択中【${modeNames[curMode] || curMode}】の「${char.name}」の設定を、全3モード（カレイ・ヒラメ・ヒライ）へコピーしますか？`,
+      icon: '📃▶',
+      confirmText: 'はい (全モードへコピー)',
+      cancelText: 'いいえ (キャンセル)'
+    });
+    if (!ok) return;
+
+    const commonParamKeys = ['role', 'pointValue', 'sizeScale', 'count', 'minTargetThreshold', 'speedMultiplier', 'lifetimeSec', 'randomTurnRate', 'collisionRepulsion'];
+    const src = currentConfig.modeConfigs?.[curMode]?.characters?.[char.id];
+    if (src) {
+      ['karei', 'hirame', 'hirai'].forEach(m => {
+        if (m === curMode) return;
+        if (!currentConfig.modeConfigs[m]) currentConfig.modeConfigs[m] = createDefaultModeConfig(m);
+        if (!currentConfig.modeConfigs[m].characters) currentConfig.modeConfigs[m].characters = createDefaultModeConfig(m).characters;
+        const dest = currentConfig.modeConfigs[m].characters[char.id];
+        if (dest) {
+          commonParamKeys.forEach(k => {
+            if (src[k] !== undefined) dest[k] = src[k];
+          });
+        }
+      });
+      saveCurrentConfigToStorage();
+      renderConfigMatrixTable();
+      syncUIForActiveChar();
+      syncSimCanvasCount();
+      try { sound.init(); sound.playSuccess(1); } catch (e) { }
+    }
+  });
+
+  // 通常画面 共通設定ブロックヘッダー: 「デフォルトに戻す」ボタン
+  const btnCharResetDefaultMain = document.getElementById('btnCharResetDefaultMain');
+  btnCharResetDefaultMain?.addEventListener('click', async () => {
+    const char = getActiveChar();
+    if (!char) return;
+    const modeNames = { karei: 'カレイ派', hirame: 'ヒラメ派', hirai: 'ヒライ派' };
+    const curMode = currentConfig.activeConfigMode || 'karei';
+    const ok = await showAdminConfirm({
+      title: 'デフォルトに戻す',
+      message: `「${char.name}」の設定を、現在のモード【${modeNames[curMode] || curMode}】の初期デフォルト値に戻しますか？`,
+      icon: '↵',
+      confirmText: 'はい (デフォルトに戻す)',
+      cancelText: 'いいえ (キャンセル)',
+      isDanger: true
+    });
+    if (!ok) return;
+
+    const defaultModeCfg = createDefaultModeConfig(curMode);
+    const def = defaultModeCfg.characters?.[char.id];
+    const cur = currentConfig.modeConfigs?.[curMode]?.characters?.[char.id];
+    const commonParamKeys = ['role', 'pointValue', 'sizeScale', 'count', 'minTargetThreshold', 'speedMultiplier', 'lifetimeSec', 'randomTurnRate', 'collisionRepulsion'];
+    if (def && cur) {
+      commonParamKeys.forEach(k => {
+        if (def[k] !== undefined) cur[k] = def[k];
+      });
+      saveCurrentConfigToStorage();
+      renderConfigMatrixTable();
+      syncUIForActiveChar();
+      syncSimCanvasCount();
+      try { sound.init(); sound.playSuccess(1); } catch (e) { }
+    }
+  });
+
+  // 餌設定ブロックヘッダー: 「デフォルトに戻す」ボタン
+  btnBaitResetDefault?.addEventListener('click', async () => {
+    const ok = await showAdminConfirm({
+      title: '餌設定の初期化確認',
+      message: '餌設定（追加条件・判定条件・追加個数・モーション設定）を、初期デフォルト値に戻しますか？',
+      icon: '↵',
+      confirmText: 'はい (デフォルトに戻す)',
+      cancelText: 'いいえ (キャンセル)',
+      isDanger: true
+    });
+    if (!ok) return;
+
+    currentConfig.baitConfig = JSON.parse(JSON.stringify(DEFAULT_BAIT_CONFIG));
+    currentBaitScope = 'all';
+    initBaitSettingsUI();
+    saveCurrentConfigToStorage();
+    renderConfigMatrixTable();
+    try { sound.init(); sound.playSuccess(1); } catch (e) { }
   });
 
   baitSpeedMultiplier?.addEventListener('input', (e) => {
@@ -4157,6 +4340,47 @@ window.addEventListener('DOMContentLoaded', () => {
     }, 1800);
   });
 
+  // マトリクステーブル内 餌パラメータ更新ヘルパー
+  function setBaitParamInMatrix(key, val) {
+    if (!currentConfig.baitConfig) currentConfig.baitConfig = JSON.parse(JSON.stringify(DEFAULT_BAIT_CONFIG));
+    const bCfg = currentConfig.baitConfig;
+    if (!bCfg.modeConfigs) {
+      bCfg.modeConfigs = {
+        karei: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10, conditionLogic: 'any', rewardCount: 1 },
+        hirame: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10, conditionLogic: 'any', rewardCount: 1 },
+        hirai: { pointThreshold: 1000, targetCountThreshold: 15, comboThreshold: 10, conditionLogic: 'any', rewardCount: 1 }
+      };
+    }
+    if (!bCfg.modeConfigs[matrixCurrentMode]) bCfg.modeConfigs[matrixCurrentMode] = {};
+    bCfg.modeConfigs[matrixCurrentMode][key] = val;
+    bCfg[key] = val;
+    saveCurrentConfigToStorage();
+    renderConfigMatrixTable(matrixCurrentMode);
+    updateBaitConditionUI();
+    try { sound.init(); sound.playTap(); } catch (err) {}
+  }
+
+  // 設定項目ラベルセル生成ヘルパー (全モードへコピー 📃▶ & デフォルトに戻す ↵ アイコンボタン付き)
+  function makeParamLabel(iconTitle, desc, fieldKey, isBait = false) {
+    const allModesTitle = isBait ? 'この餌設定を全3モードにコピー' : 'この設定項目（全キャラ分）を全3モードにコピー';
+    const defaultTitle = isBait ? 'この餌設定を初期デフォルト値に戻す' : 'この設定項目を初期デフォルト値に戻す';
+    const attrKey = isBait ? `data-bait-field="${fieldKey}"` : `data-field="${fieldKey}"`;
+    return `
+      <td class="matrix-param-cell-label">
+        <div class="matrix-param-label-content">
+          <div class="matrix-param-label-main">
+            <span>${iconTitle}</span>
+            <span class="matrix-param-desc">${desc}</span>
+          </div>
+          <div class="matrix-param-row-actions">
+            <button type="button" class="btn-param-row-action btn-row-all-modes" ${attrKey} title="${allModesTitle}">📃▶</button>
+            <button type="button" class="btn-param-row-action btn-row-default" ${attrKey} title="${defaultTitle}">↵</button>
+          </div>
+        </div>
+      </td>
+    `;
+  }
+
   // マトリクステーブル生成関数 (縦列＝設定項目、横列＝キャラクター)
   function renderConfigMatrixTable(mode = matrixCurrentMode) {
     if (!configMatrixTable) return;
@@ -4276,7 +4500,7 @@ window.addEventListener('DOMContentLoaded', () => {
         </td>
       </tr>
       <tr>
-        <td class="matrix-param-cell-label">⏱️ ゲーム制限時間<span class="matrix-param-desc">1プレイの秒数 (5〜600秒)</span></td>
+        ${makeParamLabel("⏱️ ゲーム制限時間", "1プレイの秒数 (5〜600秒)", "timeLimitSec")}
         ${allChars.map(() => `
           <td style="text-align:center; color:#38bdf8; font-weight:700; font-size:12px; background:rgba(56,189,248,0.06);">
             ${curTimeLimit} 秒
@@ -4284,7 +4508,7 @@ window.addEventListener('DOMContentLoaded', () => {
         `).join('')}
       </tr>
       <tr>
-        <td class="matrix-param-cell-label">👥 １画面キャラ表示数<span class="matrix-param-desc">同時描画総数 (0〜100匹)</span></td>
+        ${makeParamLabel("👥 １画面キャラ表示数", "同時描画総数 (0〜100匹)", "maxScreenFishes")}
         ${allChars.map(() => `
           <td style="text-align:center; color:#34d399; font-weight:700; font-size:12px; background:rgba(16,185,129,0.06);">
             ${curMaxFish} 匹
@@ -4292,7 +4516,7 @@ window.addEventListener('DOMContentLoaded', () => {
         `).join('')}
       </tr>
       <tr>
-        <td class="matrix-param-cell-label">🔥 フィーバー時表示数<span class="matrix-param-desc">ラスト10秒総数 (0〜100匹)</span></td>
+        ${makeParamLabel("🔥 フィーバー時表示数", "ラスト10秒総数 (0〜100匹)", "chaosFeverMaxFish")}
         ${allChars.map(() => `
           <td style="text-align:center; color:#facc15; font-weight:700; font-size:12px; background:rgba(250,204,21,0.06);">
             ${curFeverMax} 匹
@@ -4341,7 +4565,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // 役割
     html += '<tr>';
-    html += '<td class="matrix-param-cell-label">🎭 役割 (仕分け/邪魔)<span class="matrix-param-desc">バケツまたは邪魔魚</span></td>';
+    html += makeParamLabel("🎭 役割 (仕分け/邪魔)", "バケツまたは邪魔魚", "role");
     for (const c of allChars) {
       const cfg = charsDict[c.id];
       const isLocked = isCharLocked(c.id);
@@ -4363,7 +4587,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // ポイント設定
     html += '<tr>';
-    html += '<td class="matrix-param-cell-label">💰 タップ得点 (pt)<span class="matrix-param-desc">-9999 〜 +9999</span></td>';
+    html += makeParamLabel("💰 タップ得点 (pt)", "-9999 〜 +9999", "pointValue");
     for (const c of allChars) {
       const cfg = charsDict[c.id];
       const isTarget = cfg.role !== 'disturber';
@@ -4379,7 +4603,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // サイズ倍率
     html += '<tr>';
-    html += '<td class="matrix-param-cell-label">📏 サイズ倍率<span class="matrix-param-desc">0.05x 〜 25.0x (一括拡縮連動)</span></td>';
+    html += makeParamLabel("📏 サイズ倍率", "0.05x 〜 25.0x (一括拡縮連動)", "sizeScale");
     for (const c of allChars) {
       const cfg = charsDict[c.id];
       const isLocked = isCharLocked(c.id);
@@ -4393,7 +4617,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // 目標表示数
     html += '<tr>';
-    html += '<td class="matrix-param-cell-label">🐟 目標表示数 (匹)<span class="matrix-param-desc">1 〜 100匹</span></td>';
+    html += makeParamLabel("🐟 目標表示数 (匹)", "1 〜 100匹", "count");
     for (const c of allChars) {
       const cfg = charsDict[c.id];
       const isLocked = isCharLocked(c.id);
@@ -4407,7 +4631,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // 下限補充閾値
     html += '<tr>';
-    html += '<td class="matrix-param-cell-label">🛡️ 補充下限閾値 (匹)<span class="matrix-param-desc">0 〜 6匹以下で即補充</span></td>';
+    html += makeParamLabel("🛡️ 補充下限閾値 (匹)", "0 〜 6匹以下で即補充", "minTargetThreshold");
     for (const c of allChars) {
       const cfg = charsDict[c.id];
       const isLocked = isCharLocked(c.id);
@@ -4421,7 +4645,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // 遊泳スピード
     html += '<tr>';
-    html += '<td class="matrix-param-cell-label">⚡ 遊泳速度倍率<span class="matrix-param-desc">0.3x 〜 3.0x</span></td>';
+    html += makeParamLabel("⚡ 遊泳速度倍率", "0.3x 〜 3.0x", "speedMultiplier");
     for (const c of allChars) {
       const cfg = charsDict[c.id];
       const isLocked = isCharLocked(c.id);
@@ -4435,7 +4659,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // 滞在時間
     html += '<tr>';
-    html += '<td class="matrix-param-cell-label">⏳ 滞在時間 (秒)<span class="matrix-param-desc">3.0 〜 20.0秒</span></td>';
+    html += makeParamLabel("⏳ 滞在時間 (秒)", "3.0 〜 20.0秒", "lifetimeSec");
     for (const c of allChars) {
       const cfg = charsDict[c.id];
       const isLocked = isCharLocked(c.id);
@@ -4449,7 +4673,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // ランダム転回率
     html += '<tr>';
-    html += '<td class="matrix-param-cell-label">🔄 転回頻度 (%)<span class="matrix-param-desc">0.5% 〜 6.0%</span></td>';
+    html += makeParamLabel("🔄 転回頻度 (%)", "0.5% 〜 6.0%", "randomTurnRatePercent");
     for (const c of allChars) {
       const cfg = charsDict[c.id];
       const pct = ((cfg.randomTurnRate || 0.02) * 100).toFixed(1);
@@ -4464,7 +4688,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // 衝突反発
     html += '<tr>';
-    html += '<td class="matrix-param-cell-label">💥 衝突反発 (しきい値)<span class="matrix-param-desc">0: OFF(通過), 0.1〜1.5</span></td>';
+    html += makeParamLabel("💥 衝突反発 (しきい値)", "0: OFF(通過), 0.1〜1.5", "collisionRepulsion");
     for (const c of allChars) {
       const cfg = charsDict[c.id];
       const isLocked = isCharLocked(c.id);
@@ -4482,7 +4706,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // 逃走2秒前点滅警告
     html += '<tr>';
-    html += '<td class="matrix-param-cell-label">💡 逃走2秒前 点滅警告<span class="matrix-param-desc">初心者補助 (ON/OFF)</span></td>';
+    html += makeParamLabel("💡 逃走2秒前 点滅警告", "初心者補助 (ON/OFF)", "beginnerAlert");
     for (const c of allChars) {
       const cfg = charsDict[c.id];
       const isChecked = cfg.beginnerAlert ?? true;
@@ -4503,7 +4727,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // 出現重み
     html += '<tr>';
-    html += '<td class="matrix-param-cell-label">⚖️ 出現重み (抽選割合)<span class="matrix-param-desc">1 〜 100 (出現時の抽選比率)</span></td>';
+    html += makeParamLabel("⚖️ 出現重み (抽選割合)", "1 〜 100 (出現時の抽選比率)", "weight");
     for (const c of allChars) {
       const cfg = charsDict[c.id];
       const isLocked = isCharLocked(c.id);
@@ -4517,7 +4741,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // 出現スコア閾値
     html += '<tr>';
-    html += '<td class="matrix-param-cell-label">🎯 出現スコア閾値 (pt)<span class="matrix-param-desc">全キャラ共通: このスコア以上で出現 (0=最初から出現)</span></td>';
+    html += makeParamLabel("🎯 出現スコア閾値 (pt)", "このスコア以上で出現 (0=最初から出現)", "scoreThreshold");
     for (const c of allChars) {
       const cfg = charsDict[c.id];
       const isLocked = isCharLocked(c.id);
@@ -4799,6 +5023,127 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     html += '</tr>';
 
+    // --- 4. 🪱 餌の追加・補充設定 ---
+    if (!currentConfig.baitConfig) currentConfig.baitConfig = JSON.parse(JSON.stringify(DEFAULT_BAIT_CONFIG));
+    const bCfg = currentConfig.baitConfig;
+    const curModeBait = bCfg.modeConfigs?.[mode] || {};
+    const curBaitPoint = curModeBait.pointThreshold !== undefined ? Number(curModeBait.pointThreshold) : Number(bCfg.pointThreshold ?? 1000);
+    const curBaitTarget = curModeBait.targetCountThreshold !== undefined ? Number(curModeBait.targetCountThreshold) : Number(bCfg.targetCountThreshold ?? 15);
+    const curBaitLogic = curModeBait.conditionLogic || bCfg.conditionLogic || 'any';
+    const curBaitReward = curModeBait.rewardCount || bCfg.rewardCount || 1;
+    const curBaitSpeed = curModeBait.speedMultiplier !== undefined ? Number(curModeBait.speedMultiplier) : Number(bCfg.speedMultiplier ?? 1.8);
+    const curBaitStay = curModeBait.eatingStaySec !== undefined ? Number(curModeBait.eatingStaySec) : Number(bCfg.eatingStaySec ?? 3.0);
+    const curBaitDisappear = curModeBait.disappearDelaySec !== undefined ? Number(curModeBait.disappearDelaySec) : Number(bCfg.disappearDelaySec ?? 8.0);
+
+    html += `
+      <tr class="matrix-category-row" style="background:rgba(234, 179, 8, 0.25);">
+        <td class="matrix-category-header-wrap" style="color:#facc15;">
+          <span>【4. 🪱 餌の追加・補充設定】</span>
+          <span class="matrix-param-desc" style="color:#fef08a;">条件達成で餌を追加＆遊泳・滞在設定</span>
+        </td>
+        <td colspan="${allChars.length}" style="padding:8px 12px; background:rgba(15,23,42,0.7); text-align:left;">
+          <div style="display:flex; gap:14px; align-items:center; flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:6px;">
+              <span style="font-size:16px;">🎯</span>
+              <strong style="color:#fef08a; font-size:12px;">現在の獲得ルール:</strong>
+              <span class="val-pill" style="background:#eab308; color:#000; font-weight:800; font-size:11px;">
+                ${curBaitPoint > 0 ? `${curBaitPoint}pt` : 'ptなし'}
+                ${curBaitLogic === 'both' ? ' ＆ ' : ' または '}
+                ${curBaitTarget > 0 ? `${curBaitTarget}匹獲得` : '獲得数なし'}
+                ➔ 餌+${curBaitReward}個
+              </span>
+            </div>
+            <button type="button" class="btn-micro btn-bait-all-modes-matrix" title="現在のモードの餌設定を全3モードへコピー">📃▶ 餌設定を全モードへコピー</button>
+            <button type="button" class="btn-micro btn-bait-default-matrix" title="餌設定を初期デフォルト値に戻す">↵ デフォルトに戻す</button>
+          </div>
+        </td>
+      </tr>
+      <tr>
+        ${makeParamLabel('🪱 条件（ポイント）', '0:なし, 99:🎲, ◯◯ptごと', 'pointThreshold', true)}
+        <td colspan="${allChars.length}" style="padding:8px 12px; text-align:left; background:rgba(15,23,42,0.6);">
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <input type="number" class="matrix-bait-input" data-bait-key="pointThreshold" min="0" max="10000" step="50" value="${curBaitPoint}" style="width:110px; font-size:12px; font-weight:800; padding:4px 6px; border-radius:6px; background:#0f172a; border:1px solid rgba(56,189,248,0.4); color:#38bdf8; text-align:center;">
+            <span style="font-size:11px; color:#94a3b8;">pt 獲得ごと</span>
+            <div style="display:flex; gap:4px;">
+              <button type="button" class="btn-micro btn-matrix-bait-point" data-val="0">0 (なし)</button>
+              <button type="button" class="btn-micro btn-matrix-bait-point" data-val="500">500</button>
+              <button type="button" class="btn-micro btn-matrix-bait-point" data-val="1000">1000</button>
+              <button type="button" class="btn-micro btn-matrix-bait-point" data-val="2000">2000</button>
+              <button type="button" class="btn-micro btn-matrix-bait-point" data-val="99">99 (🎲)</button>
+            </div>
+          </div>
+        </td>
+      </tr>
+      <tr>
+        ${makeParamLabel('🎯 条件（ターゲット獲得）', '0:なし, 99:🎲, ◯◯回ごと', 'targetCountThreshold', true)}
+        <td colspan="${allChars.length}" style="padding:8px 12px; text-align:left; background:rgba(15,23,42,0.6);">
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <input type="number" class="matrix-bait-input" data-bait-key="targetCountThreshold" min="0" max="200" step="1" value="${curBaitTarget}" style="width:110px; font-size:12px; font-weight:800; padding:4px 6px; border-radius:6px; background:#0f172a; border:1px solid rgba(56,189,248,0.4); color:#34d399; text-align:center;">
+            <span style="font-size:11px; color:#94a3b8;">匹 獲得ごと</span>
+            <div style="display:flex; gap:4px;">
+              <button type="button" class="btn-micro btn-matrix-bait-target" data-val="0">0 (なし)</button>
+              <button type="button" class="btn-micro btn-matrix-bait-target" data-val="10">10</button>
+              <button type="button" class="btn-micro btn-matrix-bait-target" data-val="15">15</button>
+              <button type="button" class="btn-micro btn-matrix-bait-target" data-val="20">20</button>
+              <button type="button" class="btn-micro btn-matrix-bait-target" data-val="99">99 (🎲)</button>
+            </div>
+          </div>
+        </td>
+      </tr>
+      <tr>
+        ${makeParamLabel('🔀 条件判定 (いずれか／両方)', '条件判定 (OR / AND)', 'conditionLogic', true)}
+        <td colspan="${allChars.length}" style="padding:8px 12px; text-align:left; background:rgba(15,23,42,0.6);">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn-micro btn-matrix-bait-logic ${curBaitLogic === 'any' ? 'active' : ''}" data-logic="any" style="${curBaitLogic === 'any' ? 'background:#eab308; color:#000; font-weight:800; border-color:#eab308;' : ''}">⚡ いずれかを達成 (OR)</button>
+            <button type="button" class="btn-micro btn-matrix-bait-logic ${curBaitLogic === 'both' ? 'active' : ''}" data-logic="both" style="${curBaitLogic === 'both' ? 'background:#38bdf8; color:#000; font-weight:800; border-color:#38bdf8;' : ''}">🎯 両方を同時に達成 (AND)</button>
+            <span style="font-size:11px; color:#94a3b8; margin-left:6px;">※「両方」はポイントと獲得数の両方の基準を満たした時に餌が追加されます</span>
+          </div>
+        </td>
+      </tr>
+      <tr>
+        ${makeParamLabel('🎁 個数：◯◯個追加', '1回あたりの追加個数 (1〜10)', 'rewardCount', true)}
+        <td colspan="${allChars.length}" style="padding:8px 12px; text-align:left; background:rgba(15,23,42,0.6);">
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <input type="number" class="matrix-bait-input" data-bait-key="rewardCount" min="1" max="10" step="1" value="${curBaitReward}" style="width:80px; font-size:12px; font-weight:800; padding:4px 6px; border-radius:6px; background:#0f172a; border:1px solid rgba(56,189,248,0.4); color:#c084fc; text-align:center;">
+            <span style="font-size:11px; color:#94a3b8;">個 追加</span>
+            <div style="display:flex; gap:4px;">
+              <button type="button" class="btn-micro btn-matrix-bait-reward" data-val="1">+1個</button>
+              <button type="button" class="btn-micro btn-matrix-bait-reward" data-val="2">+2個</button>
+              <button type="button" class="btn-micro btn-matrix-bait-reward" data-val="3">+3個</button>
+              <button type="button" class="btn-micro btn-matrix-bait-reward" data-val="5">+5個</button>
+            </div>
+          </div>
+        </td>
+      </tr>
+      <tr>
+        ${makeParamLabel('🏊 餌への遊泳速度倍率', '1.0x 〜 4.0x', 'speedMultiplier', true)}
+        <td colspan="${allChars.length}" style="padding:8px 12px; text-align:left; background:rgba(15,23,42,0.6);">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <input type="number" class="matrix-bait-input" data-bait-key="speedMultiplier" min="1.0" max="4.0" step="0.1" value="${(curBaitSpeed).toFixed(1)}" style="width:80px; font-size:12px; font-weight:800; padding:4px 6px; border-radius:6px; background:#0f172a; border:1px solid rgba(56,189,248,0.4); color:#f8fafc; text-align:center;">
+            <span style="font-size:11px; color:#94a3b8;">x 倍</span>
+          </div>
+        </td>
+      </tr>
+      <tr>
+        ${makeParamLabel('⏳ 餌にとどまる時間', '0.5 〜 10.0秒', 'eatingStaySec', true)}
+        <td colspan="${allChars.length}" style="padding:8px 12px; text-align:left; background:rgba(15,23,42,0.6);">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <input type="number" class="matrix-bait-input" data-bait-key="eatingStaySec" min="0.5" max="10.0" step="0.5" value="${(curBaitStay).toFixed(1)}" style="width:80px; font-size:12px; font-weight:800; padding:4px 6px; border-radius:6px; background:#0f172a; border:1px solid rgba(56,189,248,0.4); color:#f8fafc; text-align:center;">
+            <span style="font-size:11px; color:#94a3b8;">秒</span>
+          </div>
+        </td>
+      </tr>
+      <tr>
+        ${makeParamLabel('⌛ 餌の自然消滅時間', '2.0 〜 30.0秒', 'disappearDelaySec', true)}
+        <td colspan="${allChars.length}" style="padding:8px 12px; text-align:left; background:rgba(15,23,42,0.6);">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <input type="number" class="matrix-bait-input" data-bait-key="disappearDelaySec" min="2.0" max="30.0" step="0.5" value="${(curBaitDisappear).toFixed(1)}" style="width:80px; font-size:12px; font-weight:800; padding:4px 6px; border-radius:6px; background:#0f172a; border:1px solid rgba(56,189,248,0.4); color:#f8fafc; text-align:center;">
+            <span style="font-size:11px; color:#94a3b8;">秒</span>
+          </div>
+        </td>
+      </tr>
+    `;
+
     html += '</tbody>';
     configMatrixTable.innerHTML = html;
   }
@@ -4866,6 +5211,307 @@ window.addEventListener('DOMContentLoaded', () => {
     const modeNames = { karei: 'カレイ派', hirame: 'ヒラメ派', hirai: 'ヒライ派' };
     const allChars = getAllAvailableCharacters();
     const commonParamKeys = ['role', 'pointValue', 'sizeScale', 'count', 'minTargetThreshold', 'speedMultiplier', 'lifetimeSec', 'randomTurnRate', 'collisionRepulsion'];
+
+    // 0a. 行単位「全モードへコピー」ボタン (📃▶)
+    const rowAllModesBtn = e.target.closest('.btn-row-all-modes');
+    if (rowAllModesBtn) {
+      const fieldKey = rowAllModesBtn.dataset.field;
+      const baitFieldKey = rowAllModesBtn.dataset.baitField;
+
+      if (baitFieldKey) {
+        // 餌設定項目の全モードコピー
+        const baitFieldNames = {
+          pointThreshold: '条件（ポイント）',
+          targetCountThreshold: '条件（ターゲット獲得数）',
+          conditionLogic: '条件判定（いずれか / 両方）',
+          rewardCount: '個数（◯◯個追加）',
+          speedMultiplier: '餌への遊泳速度倍率',
+          eatingStaySec: '餌にとどまる時間',
+          disappearDelaySec: '餌の自然消滅時間'
+        };
+        const pName = baitFieldNames[baitFieldKey] || baitFieldKey;
+        const ok = await showAdminConfirm({
+          title: '餌設定の全モードコピー',
+          message: `現在表示中【${modeNames[matrixCurrentMode] || matrixCurrentMode}】の餌設定「${pName}」を、他の2モードへコピーしますか？`,
+          icon: '📃▶',
+          confirmText: 'はい (全モードへコピー)',
+          cancelText: 'いいえ (キャンセル)'
+        });
+        if (!ok) return;
+
+        if (!currentConfig.baitConfig) currentConfig.baitConfig = JSON.parse(JSON.stringify(DEFAULT_BAIT_CONFIG));
+        const bCfg = currentConfig.baitConfig;
+        if (!bCfg.modeConfigs) bCfg.modeConfigs = {};
+        const srcVal = bCfg.modeConfigs[matrixCurrentMode]?.[baitFieldKey] ?? bCfg[baitFieldKey];
+
+        ['karei', 'hirame', 'hirai'].forEach(m => {
+          if (!bCfg.modeConfigs[m]) bCfg.modeConfigs[m] = {};
+          bCfg.modeConfigs[m][baitFieldKey] = srcVal;
+        });
+        bCfg[baitFieldKey] = srcVal;
+
+        saveCurrentConfigToStorage();
+        renderConfigMatrixTable(matrixCurrentMode);
+        updateBaitConditionUI();
+        try { sound.init(); sound.playSuccess(1); } catch (err) {}
+        return;
+      }
+
+      if (fieldKey) {
+        // 全モード共通項目 (制限時間・表示数・フィーバー)
+        if (fieldKey === 'timeLimitSec' || fieldKey === 'maxScreenFishes' || fieldKey === 'chaosFeverMaxFish') {
+          const bulkNames = {
+            timeLimitSec: 'ゲーム制限時間',
+            maxScreenFishes: '１画面キャラ表示数',
+            chaosFeverMaxFish: 'フィーバー時表示数'
+          };
+          const pName = bulkNames[fieldKey] || fieldKey;
+          const ok = await showAdminConfirm({
+            title: '全モードへコピー',
+            message: `「${pName}」を全3モードに共通適用しますか？`,
+            icon: '📃▶',
+            confirmText: 'はい (全モードへコピー)',
+            cancelText: 'いいえ (キャンセル)'
+          });
+          if (!ok) return;
+
+          const curVal = Number(currentConfig.modeConfigs?.[matrixCurrentMode]?.[fieldKey] ?? currentConfig[fieldKey] ?? 60);
+          ['karei', 'hirame', 'hirai'].forEach(m => {
+            if (!currentConfig.modeConfigs[m]) currentConfig.modeConfigs[m] = createDefaultModeConfig(m);
+            currentConfig.modeConfigs[m][fieldKey] = curVal;
+          });
+          currentConfig[fieldKey] = curVal;
+
+          saveCurrentConfigToStorage();
+          renderConfigMatrixTable(matrixCurrentMode);
+          syncSimCanvasCount();
+          try { sound.init(); sound.playSuccess(1); } catch (err) {}
+          return;
+        }
+
+        // キャラパラメーター項目の全モードコピー
+        const fieldNames = {
+          role: '役割 (仕分け/邪魔)',
+          pointValue: 'タップ得点 (pt)',
+          sizeScale: 'サイズ倍率',
+          count: '目標表示数 (匹)',
+          minTargetThreshold: '補充下限閾値 (匹)',
+          speedMultiplier: '遊泳速度倍率',
+          lifetimeSec: '滞在時間 (秒)',
+          randomTurnRatePercent: '転回頻度 (%)',
+          collisionRepulsion: '衝突反発 (しきい値)',
+          beginnerAlert: '逃走2秒前 点滅警告',
+          weight: '出現重み (抽選割合)',
+          scoreThreshold: '出現スコア閾値 (pt)'
+        };
+        const pName = fieldNames[fieldKey] || fieldKey;
+
+        const ok = await showAdminConfirm({
+          title: '全モードへコピー',
+          message: `現在表示中【${modeNames[matrixCurrentMode] || matrixCurrentMode}】の「${pName}」設定（全キャラ分）を、他の2モードへコピーしますか？\n\n※「🔒 ロック中」のキャラクターは保護され、上書きされません。`,
+          icon: '📃▶',
+          confirmText: 'はい (全モードへコピー)',
+          cancelText: 'いいえ (キャンセル)'
+        });
+        if (!ok) return;
+
+        const otherModes = ['karei', 'hirame', 'hirai'].filter(m => m !== matrixCurrentMode);
+        const srcChars = currentConfig.modeConfigs[matrixCurrentMode]?.characters || {};
+
+        for (const char of allChars) {
+          if (isCharLocked(char.id)) continue;
+          const src = srcChars[char.id];
+          if (!src) continue;
+
+          for (const m of otherModes) {
+            if (!currentConfig.modeConfigs[m]) currentConfig.modeConfigs[m] = createDefaultModeConfig(m);
+            if (!currentConfig.modeConfigs[m].characters) currentConfig.modeConfigs[m].characters = createDefaultModeConfig(m).characters;
+            const dest = currentConfig.modeConfigs[m].characters[char.id];
+            if (dest) {
+              if (fieldKey === 'randomTurnRatePercent') {
+                dest.randomTurnRate = src.randomTurnRate;
+              } else if (src[fieldKey] !== undefined) {
+                dest[fieldKey] = src[fieldKey];
+              }
+            }
+          }
+        }
+
+        saveCurrentConfigToStorage();
+        renderConfigMatrixTable(matrixCurrentMode);
+        syncUIForActiveChar();
+        syncSimCanvasCount();
+        try { sound.init(); sound.playSuccess(1); } catch (err) {}
+        return;
+      }
+    }
+
+    // 0b. 行単位「デフォルトに戻す」ボタン (↵)
+    const rowDefaultBtn = e.target.closest('.btn-row-default');
+    if (rowDefaultBtn) {
+      const fieldKey = rowDefaultBtn.dataset.field;
+      const baitFieldKey = rowDefaultBtn.dataset.baitField;
+
+      if (baitFieldKey) {
+        // 餌設定項目のデフォルト復元
+        const baitFieldNames = {
+          pointThreshold: '条件（ポイント）',
+          targetCountThreshold: '条件（ターゲット獲得数）',
+          conditionLogic: '条件判定（いずれか / 両方）',
+          rewardCount: '個数（◯◯個追加）',
+          speedMultiplier: '餌への遊泳速度倍率',
+          eatingStaySec: '餌にとどまる時間',
+          disappearDelaySec: '餌の自然消滅時間'
+        };
+        const pName = baitFieldNames[baitFieldKey] || baitFieldKey;
+        const ok = await showAdminConfirm({
+          title: 'デフォルトに戻す',
+          message: `現在表示中【${modeNames[matrixCurrentMode] || matrixCurrentMode}】の餌設定「${pName}」を、初期デフォルト値に戻しますか？`,
+          icon: '↵',
+          confirmText: 'はい (デフォルトに戻す)',
+          cancelText: 'いいえ (キャンセル)',
+          isDanger: true
+        });
+        if (!ok) return;
+
+        if (!currentConfig.baitConfig) currentConfig.baitConfig = JSON.parse(JSON.stringify(DEFAULT_BAIT_CONFIG));
+        const bCfg = currentConfig.baitConfig;
+        const defVal = DEFAULT_BAIT_CONFIG[baitFieldKey];
+        if (bCfg.modeConfigs?.[matrixCurrentMode]) {
+          bCfg.modeConfigs[matrixCurrentMode][baitFieldKey] = defVal;
+        }
+        bCfg[baitFieldKey] = defVal;
+
+        saveCurrentConfigToStorage();
+        renderConfigMatrixTable(matrixCurrentMode);
+        updateBaitConditionUI();
+        try { sound.init(); sound.playSuccess(1); } catch (err) {}
+        return;
+      }
+
+      if (fieldKey) {
+        // 全モード共通項目 (制限時間・表示数・フィーバー)
+        if (fieldKey === 'timeLimitSec' || fieldKey === 'maxScreenFishes' || fieldKey === 'chaosFeverMaxFish') {
+          const bulkNames = {
+            timeLimitSec: 'ゲーム制限時間 (60秒)',
+            maxScreenFishes: '１画面キャラ表示数 (20匹)',
+            chaosFeverMaxFish: 'フィーバー時表示数 (70匹)'
+          };
+          const defVals = { timeLimitSec: 60, maxScreenFishes: 20, chaosFeverMaxFish: 70 };
+          const pName = bulkNames[fieldKey] || fieldKey;
+          const ok = await showAdminConfirm({
+            title: 'デフォルトに戻す',
+            message: `「${pName}」をデフォルト値に戻しますか？`,
+            icon: '↵',
+            confirmText: 'はい (デフォルトに戻す)',
+            cancelText: 'いいえ (キャンセル)',
+            isDanger: true
+          });
+          if (!ok) return;
+
+          const defVal = defVals[fieldKey] ?? 60;
+          if (currentConfig.modeConfigs?.[matrixCurrentMode]) {
+            currentConfig.modeConfigs[matrixCurrentMode][fieldKey] = defVal;
+          }
+          currentConfig[fieldKey] = defVal;
+
+          saveCurrentConfigToStorage();
+          renderConfigMatrixTable(matrixCurrentMode);
+          syncSimCanvasCount();
+          try { sound.init(); sound.playSuccess(1); } catch (err) {}
+          return;
+        }
+
+        // キャラパラメーター項目のデフォルト復元
+        const fieldNames = {
+          role: '役割 (仕分け/邪魔)',
+          pointValue: 'タップ得点 (pt)',
+          sizeScale: 'サイズ倍率',
+          count: '目標表示数 (匹)',
+          minTargetThreshold: '補充下限閾値 (匹)',
+          speedMultiplier: '遊泳速度倍率',
+          lifetimeSec: '滞在時間 (秒)',
+          randomTurnRatePercent: '転回頻度 (%)',
+          collisionRepulsion: '衝突反発 (しきい値)',
+          beginnerAlert: '逃走2秒前 点滅警告',
+          weight: '出現重み (抽選割合)',
+          scoreThreshold: '出現スコア閾値 (pt)'
+        };
+        const pName = fieldNames[fieldKey] || fieldKey;
+
+        const ok = await showAdminConfirm({
+          title: 'デフォルトに戻す',
+          message: `現在表示中【${modeNames[matrixCurrentMode] || matrixCurrentMode}】の「${pName}」設定（全キャラ分）を、初期デフォルト値に戻しますか？\n\n※「🔒 ロック中」のキャラクターは保護され、変更されません。`,
+          icon: '↵',
+          confirmText: 'はい (デフォルトに戻す)',
+          cancelText: 'いいえ (キャンセル)',
+          isDanger: true
+        });
+        if (!ok) return;
+
+        const defaultModeCfg = createDefaultModeConfig(matrixCurrentMode);
+        const defaultChars = defaultModeCfg.characters;
+        const curChars = currentConfig.modeConfigs[matrixCurrentMode]?.characters;
+
+        if (curChars) {
+          for (const c of allChars) {
+            if (isCharLocked(c.id)) continue;
+            const def = defaultChars[c.id];
+            const cur = curChars[c.id];
+            if (def && cur) {
+              if (fieldKey === 'randomTurnRatePercent') {
+                cur.randomTurnRate = def.randomTurnRate;
+              } else if (def[fieldKey] !== undefined) {
+                cur[fieldKey] = def[fieldKey];
+              }
+            }
+          }
+        }
+
+        saveCurrentConfigToStorage();
+        renderConfigMatrixTable(matrixCurrentMode);
+        syncUIForActiveChar();
+        syncSimCanvasCount();
+        try { sound.init(); sound.playSuccess(1); } catch (err) {}
+        return;
+      }
+    }
+
+    // 0c. マトリクス表内 餌設定操作 (プリセットボタン / ロジックボタン)
+    const matrixBaitPointBtn = e.target.closest('.btn-matrix-bait-point');
+    if (matrixBaitPointBtn) {
+      const val = parseInt(matrixBaitPointBtn.dataset.val, 10);
+      setBaitParamInMatrix('pointThreshold', val);
+      return;
+    }
+    const matrixBaitTargetBtn = e.target.closest('.btn-matrix-bait-target');
+    if (matrixBaitTargetBtn) {
+      const val = parseInt(matrixBaitTargetBtn.dataset.val, 10);
+      setBaitParamInMatrix('targetCountThreshold', val);
+      return;
+    }
+    const matrixBaitLogicBtn = e.target.closest('.btn-matrix-bait-logic');
+    if (matrixBaitLogicBtn) {
+      const logic = matrixBaitLogicBtn.dataset.logic || 'any';
+      setBaitParamInMatrix('conditionLogic', logic);
+      return;
+    }
+    const matrixBaitRewardBtn = e.target.closest('.btn-matrix-bait-reward');
+    if (matrixBaitRewardBtn) {
+      const val = parseInt(matrixBaitRewardBtn.dataset.val, 10);
+      setBaitParamInMatrix('rewardCount', val);
+      return;
+    }
+    const matrixBaitAllBtn = e.target.closest('.btn-bait-all-modes-matrix');
+    if (matrixBaitAllBtn) {
+      btnBaitAllModes?.click();
+      return;
+    }
+    const matrixBaitDefBtn = e.target.closest('.btn-bait-default-matrix');
+    if (matrixBaitDefBtn) {
+      btnBaitResetDefault?.click();
+      return;
+    }
 
     // 1. カテゴリ行「全モード共通」ボタン (【1. 基本・共通パラメーター】行)
     const catAllModesBtn = e.target.closest('[data-action="cat-all-modes"]');
@@ -5073,6 +5719,24 @@ window.addEventListener('DOMContentLoaded', () => {
   // 数値・セレクト・チェックボックスの変更イベント
   configMatrixTable?.addEventListener('change', (e) => {
     const target = e.target;
+    if (!target) return;
+
+    // マトリクス内 餌パラメータ入力欄 (change)
+    const baitInput = target.closest('.matrix-bait-input');
+    if (baitInput) {
+      const key = baitInput.dataset.baitKey;
+      let val = baitInput.value;
+      if (key === 'speedMultiplier' || key === 'eatingStaySec' || key === 'disappearDelaySec') {
+        val = parseFloat(val);
+      } else if (key === 'conditionLogic') {
+        val = val === 'both' ? 'both' : 'any';
+      } else {
+        val = parseInt(val, 10);
+      }
+      setBaitParamInMatrix(key, val);
+      return;
+    }
+
     const charId = target.dataset.charId;
     if (!charId) return;
 
@@ -5195,6 +5859,17 @@ window.addEventListener('DOMContentLoaded', () => {
 
   configMatrixTable?.addEventListener('input', (e) => {
     const target = e.target;
+    if (target.classList.contains('matrix-bait-input')) {
+      const key = target.dataset.baitKey;
+      let val = target.value;
+      if (key === 'speedMultiplier' || key === 'eatingStaySec' || key === 'disappearDelaySec') {
+        val = parseFloat(val);
+      } else {
+        val = parseInt(val, 10);
+      }
+      setBaitParamInMatrix(key, val);
+      return;
+    }
     if (target.classList.contains('matrix-input-number')) {
       const charId = target.dataset.charId;
       const field = target.dataset.field;

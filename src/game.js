@@ -682,6 +682,7 @@ export class Game {
     this.targetCatchCount = 0;
     this.lastBaitScoreStep = 0;
     this.lastBaitTargetCountStep = 0;
+    this.lastBaitBothStep = 0;
     this.lastBaitComboTriggered = 0;
     this.nextBaitScoreTarget = 0;
     this.nextBaitTargetCountTarget = 0;
@@ -1098,6 +1099,9 @@ export class Game {
     } else if (type === 'combo') {
       template = cfg?.baitRewardCombo?.[lang] || DEFAULT_TEXT_CONFIG.baitRewardCombo[lang] || '★ {combo} COMBO!! (餌+1) ★';
       return template.replace(/\{combo\}/g, params.combo ?? 10);
+    } else if (type === 'both') {
+      template = cfg?.baitRewardBoth?.[lang] || DEFAULT_TEXT_CONFIG.baitRewardBoth?.[lang] || '🪱 餌+{count} ({pt}pt & {targetCount}匹達成!)';
+      return template.replace(/\{count\}/g, params.count ?? 1).replace(/\{pt\}/g, params.pt ?? 1000).replace(/\{targetCount\}/g, params.targetCount ?? 15);
     }
     return '';
   }
@@ -2136,53 +2140,74 @@ export class Game {
     // ターゲット獲得数を加算
     this.targetCatchCount = (this.targetCatchCount || 0) + 1;
 
-    // 餌の追加条件を判定 (pt / ターゲット獲得数 / コンボ数)
+    // 餌の追加条件を判定 (pt / ターゲット獲得数 / コンボ数 / 条件判定ロジック: any vs both / 個数)
     const baitCfg = this.getBaitConfigForCurrentMode();
     const ptThresh = Number(baitCfg.pointThreshold ?? 1000);
     const targetThresh = Number(baitCfg.targetCountThreshold ?? 15);
     const comboThresh = Number(baitCfg.comboThreshold ?? 10);
+    const conditionLogic = baitCfg.conditionLogic || 'any'; // 'any' (いずれか) | 'both' (両方)
+    const rewardCount = Math.max(1, Math.min(10, Number(baitCfg.rewardCount ?? 1)));
 
-    // 1. pt条件判定 (0: なし, 99: ランダム, その他: 一定ptごと)
-    if (ptThresh === 99) {
-      if (!this.nextBaitScoreTarget) {
-        this.nextBaitScoreTarget = this.score + this.getRandomBaitPointInterval();
+    if (conditionLogic === 'both' && ptThresh > 0 && targetThresh > 0 && ptThresh !== 99 && targetThresh !== 99) {
+      // 両方 (AND) の判定: ポイントとターゲット獲得数の両方が基準倍数に達した時に付与
+      const currentBothStep = Math.min(
+        Math.floor(this.score / ptThresh),
+        Math.floor(this.targetCatchCount / targetThresh)
+      );
+      if (currentBothStep > (this.lastBaitBothStep || 0)) {
+        const addedSteps = currentBothStep - (this.lastBaitBothStep || 0);
+        const addedBait = addedSteps * rewardCount;
+        this.baitStock += addedBait;
+        this.lastBaitBothStep = currentBothStep;
+        const text = this.getLocalizedBaitRewardText('both', { count: addedBait, pt: ptThresh, targetCount: targetThresh });
+        this.renderer.addFloatingText(text, this.canvas.width * 0.5, this.canvas.height * 0.35, '#eab308', 32);
       }
-      if (this.score >= this.nextBaitScoreTarget) {
-        this.baitStock++;
-        const text = this.getLocalizedBaitRewardText('pointRandom');
-        this.renderer.addFloatingText(text, this.canvas.width * 0.5, this.canvas.height * 0.32, '#4ade80', 30);
-        this.nextBaitScoreTarget = this.score + this.getRandomBaitPointInterval();
+    } else {
+      // いずれか (OR) の判定 (または片方のみ有効時)
+      // 1. pt条件判定
+      if (ptThresh === 99) {
+        if (!this.nextBaitScoreTarget) {
+          this.nextBaitScoreTarget = this.score + this.getRandomBaitPointInterval();
+        }
+        if (this.score >= this.nextBaitScoreTarget) {
+          this.baitStock += rewardCount;
+          const text = this.getLocalizedBaitRewardText('pointRandom');
+          this.renderer.addFloatingText(text, this.canvas.width * 0.5, this.canvas.height * 0.32, '#4ade80', 30);
+          this.nextBaitScoreTarget = this.score + this.getRandomBaitPointInterval();
+        }
+      } else if (ptThresh > 0) {
+        const currentStep = Math.floor(this.score / ptThresh);
+        if (currentStep > (this.lastBaitScoreStep || 0)) {
+          const addedSteps = currentStep - (this.lastBaitScoreStep || 0);
+          const addedBait = addedSteps * rewardCount;
+          this.baitStock += addedBait;
+          this.lastBaitScoreStep = currentStep;
+          const text = this.getLocalizedBaitRewardText('point', { count: addedBait, pt: ptThresh });
+          this.renderer.addFloatingText(text, this.canvas.width * 0.5, this.canvas.height * 0.32, '#4ade80', 30);
+        }
       }
-    } else if (ptThresh > 0) {
-      const currentStep = Math.floor(this.score / ptThresh);
-      if (currentStep > (this.lastBaitScoreStep || 0)) {
-        const added = currentStep - (this.lastBaitScoreStep || 0);
-        this.baitStock += added;
-        this.lastBaitScoreStep = currentStep;
-        const text = this.getLocalizedBaitRewardText('point', { count: added, pt: ptThresh });
-        this.renderer.addFloatingText(text, this.canvas.width * 0.5, this.canvas.height * 0.32, '#4ade80', 30);
-      }
-    }
 
-    // 2. ターゲット獲得数条件判定 (0: なし, 99: ランダム, その他: 一定匹数ごと)
-    if (targetThresh === 99) {
-      if (!this.nextBaitTargetCountTarget) {
-        this.nextBaitTargetCountTarget = this.targetCatchCount + this.getRandomBaitTargetCountInterval();
-      }
-      if (this.targetCatchCount >= this.nextBaitTargetCountTarget) {
-        this.baitStock++;
-        const text = this.getLocalizedBaitRewardText('targetCountRandom');
-        this.renderer.addFloatingText(text, this.canvas.width * 0.5, this.canvas.height * 0.38, '#38bdf8', 30);
-        this.nextBaitTargetCountTarget = this.targetCatchCount + this.getRandomBaitTargetCountInterval();
-      }
-    } else if (targetThresh > 0) {
-      const currentTargetStep = Math.floor(this.targetCatchCount / targetThresh);
-      if (currentTargetStep > (this.lastBaitTargetCountStep || 0)) {
-        const added = currentTargetStep - (this.lastBaitTargetCountStep || 0);
-        this.baitStock += added;
-        this.lastBaitTargetCountStep = currentTargetStep;
-        const text = this.getLocalizedBaitRewardText('targetCount', { count: added, targetCount: targetThresh });
-        this.renderer.addFloatingText(text, this.canvas.width * 0.5, this.canvas.height * 0.38, '#38bdf8', 30);
+      // 2. ターゲット獲得数条件判定
+      if (targetThresh === 99) {
+        if (!this.nextBaitTargetCountTarget) {
+          this.nextBaitTargetCountTarget = this.targetCatchCount + this.getRandomBaitTargetCountInterval();
+        }
+        if (this.targetCatchCount >= this.nextBaitTargetCountTarget) {
+          this.baitStock += rewardCount;
+          const text = this.getLocalizedBaitRewardText('targetCountRandom');
+          this.renderer.addFloatingText(text, this.canvas.width * 0.5, this.canvas.height * 0.38, '#38bdf8', 30);
+          this.nextBaitTargetCountTarget = this.targetCatchCount + this.getRandomBaitTargetCountInterval();
+        }
+      } else if (targetThresh > 0) {
+        const currentTargetStep = Math.floor(this.targetCatchCount / targetThresh);
+        if (currentTargetStep > (this.lastBaitTargetCountStep || 0)) {
+          const addedSteps = currentTargetStep - (this.lastBaitTargetCountStep || 0);
+          const addedBait = addedSteps * rewardCount;
+          this.baitStock += addedBait;
+          this.lastBaitTargetCountStep = currentTargetStep;
+          const text = this.getLocalizedBaitRewardText('targetCount', { count: addedBait, targetCount: targetThresh });
+          this.renderer.addFloatingText(text, this.canvas.width * 0.5, this.canvas.height * 0.38, '#38bdf8', 30);
+        }
       }
     }
 

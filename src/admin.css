@@ -5663,13 +5663,111 @@ input[type="number"]:not([disabled]):not([readonly]):focus {
   z-index: 15 !important;
   background: #0b1120 !important;
   background-color: #0b1120 !important;
-  padding: 8px 12px !important;
+  padding: 6px 10px !important;
   font-weight: 700;
   color: #e2e8f0;
   border-right: 2px solid #38bdf8 !important;
   border-bottom: 1px solid #1e293b !important;
   white-space: nowrap !important;
   box-shadow: 5px 0 15px rgba(0, 0, 0, 0.75) !important;
+  min-width: 250px !important;
+  max-width: 280px !important;
+}
+
+.matrix-param-label-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.matrix-param-label-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.matrix-param-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.btn-param-row-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 800;
+  border-radius: 5px;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  background: rgba(15, 23, 42, 0.85);
+  color: #38bdf8;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  line-height: 1;
+}
+
+.btn-param-row-action:hover {
+  background: #38bdf8;
+  color: #0b1120;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.5);
+  transform: translateY(-1px);
+}
+
+.btn-param-row-action.btn-row-default {
+  border-color: rgba(250, 204, 21, 0.4);
+  color: #facc15;
+}
+
+.btn-param-row-action.btn-row-default:hover {
+  background: #facc15;
+  color: #0b1120;
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.5);
+}
+
+/* 通常設定ブロックのヘッダー用クイックアクションボタン */
+.block-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.btn-block-header-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 800;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(15, 23, 42, 0.7);
+  color: #38bdf8;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-block-header-action:hover {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: #38bdf8;
+  color: #fff;
+}
+
+.btn-block-header-action.btn-header-default {
+  border-color: rgba(250, 204, 21, 0.35);
+  color: #facc15;
+}
+
+.btn-block-header-action.btn-header-default:hover {
+  background: rgba(250, 204, 21, 0.2);
+  border-color: #facc15;
+  color: #fff;
 }
 
 /* ホバー時も絶対に透けないように不透明色を維持 */
