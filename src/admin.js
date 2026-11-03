@@ -12,10 +12,10 @@ import { getOnlineRankingApiUrl, setOnlineRankingApiUrl, testOnlineRankingConnec
 
 const DEFAULT_CONFIG = {
   onlineRankingApiUrl: 'https://script.google.com/macros/s/AKfycbzER9ZtozR_YyLvtStJ_KXhkyJxqiXsJjRLDZYieXfGbK-ZKefpQQqQTT_mUMe44mHHtg/exec',
-  targetFishCount: 40,
-  minTargetThreshold: 2,
-  refillTargetCount: 6,
-  speedMultiplier: 1.0,
+  targetFishCount: 10,
+  minTargetThreshold: 3,
+  refillTargetCount: 3,
+  speedMultiplier: 1.5,
   lifetimeSec: 6.0,
   eventScoreThreshold: 150,
   obstacleRate: 25,
@@ -26,7 +26,7 @@ const DEFAULT_CONFIG = {
     aji_open: 20,
     shitabirame: 20
   },
-  randomTurnRate: 0.02,
+  randomTurnRate: 0.045,
   dispersionRate: 0.5,
   startConfig: JSON.parse(JSON.stringify(DEFAULT_START_CONFIG)),
   baitConfig: JSON.parse(JSON.stringify(DEFAULT_BAIT_CONFIG)),
@@ -597,12 +597,12 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     return {
       timeLimitSec: 60,
-      maxScreenFishes: 20,
-      targetFishCount: 20,
-      minTargetThreshold: 2,
-      speedMultiplier: 1.0,
+      maxScreenFishes: 10,
+      targetFishCount: 10,
+      minTargetThreshold: 3,
+      speedMultiplier: 1.5,
       lifetimeSec: 6.0,
-      randomTurnRate: 0.02,
+      randomTurnRate: 0.045,
       characters: chars
     };
   }
@@ -612,7 +612,7 @@ window.addEventListener('DOMContentLoaded', () => {
     let base = {
       ...DEFAULT_CONFIG,
       timeLimitSec: 60,
-      maxScreenFishes: 20,
+      maxScreenFishes: 10,
       gameBalanceUnified: false,
       activeConfigMode: 'karei',
       modeConfigs: {

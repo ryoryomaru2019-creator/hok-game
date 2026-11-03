@@ -405,7 +405,7 @@ export const DEFAULT_CHARACTER_LORE = [
 export const DEFAULT_CHAOS_FEVER_CONFIG = {
   enabled: true,
   triggerTimeSec: 10,       // 残り10秒で発動
-  maxScreenFishes: 70,      // 画面全体の最大匹数制限 (10〜120匹)
+  maxScreenFishes: 25,      // 画面全体の最大匹数制限 (マトリクス表のフィーバー表示数: 25匹)
   messageText: '',          // 空なら言語別i18nを使用
   confettiEnabled: true,
   characters: {
@@ -938,12 +938,13 @@ export class Game {
     }
     return {
       timeLimitSec: 60,
-      targetFishCount: 20,
-      speedMultiplier: 1.0,
+      maxScreenFishes: 10,
+      targetFishCount: 10,
+      speedMultiplier: 1.5,
       eventScoreThreshold: 150,
       lifetimeSec: 6,
-      minTargetThreshold: 2,
-      refillTargetCount: 6,
+      minTargetThreshold: 3,
+      refillTargetCount: 3,
       gameBalanceUnified: false,
       modeConfigs: {
         karei: { timeLimitSec: 60, ...DEFAULT_CHARACTER_SETTINGS },
@@ -1266,6 +1267,16 @@ export class Game {
       }
     }
 
+    // スコア閾値解禁管理 (スコア0ですでに解禁されているキャラを事前登録)
+    this.unlockedScoreChars = new Set();
+    if (activeCfg?.characters) {
+      for (const [id, c] of Object.entries(activeCfg.characters)) {
+        if ((c.scoreThreshold || 0) <= 0) {
+          this.unlockedScoreChars.add(id);
+        }
+      }
+    }
+
     // 初期出現（画面全体に上下左右広く均等分散配置し、ゆっくり優雅に泳ぎ始める）
     this.spawnGameStartFishes();
 
@@ -1323,21 +1334,21 @@ export class Game {
       : 70;
     if (maxCap === 0) return;
 
-    // キャラクターごとの指定匹数を出現
+    // キャラクターごとの指定匹数を画面内に直接出現 (フィーバータイム即時ポップ)
     const charConfigs = feverCfg.characters || {};
     for (const [charId, charInfo] of Object.entries(charConfigs)) {
       if (charInfo && charInfo.enabled !== false && (charInfo.count || 0) > 0) {
         for (let i = 0; i < charInfo.count; i++) {
           if (this.fishes.length >= maxCap) break;
-          this.fishes.push(new Fish(charId, bounds, activeDev, this.mode));
+          this.fishes.push(new Fish(charId, bounds, activeDev, this.mode, { isInstantSpawn: true }));
         }
       }
     }
 
-    // もし指定キャラ以外または匹数が不足している場合、maxCapまで通常補充
+    // もし指定キャラ以外または匹数が不足している場合、maxCapまで通常補充 (画面内即時出現)
     if (this.fishes.length < maxCap) {
       const remaining = maxCap - this.fishes.length;
-      this.spawnFishes(remaining);
+      this.spawnFishes(remaining, false, { isInstantSpawn: true });
     }
   }
 
@@ -1449,7 +1460,12 @@ export class Game {
     }).length;
   }
 
-  spawnTargetFishes(count) {
+  // 生存＆未捕獲（吸い込み演出中を除く、プレイヤーが遊泳中と認識できる実魚数）
+  getActiveFishCount() {
+    return this.fishes.filter(f => !f.isDead && !f.isCaptured && f.state !== 'fleeing_temp').length;
+  }
+
+  spawnTargetFishes(count, options = {}) {
     const bounds = {
       width: this.canvas.width,
       height: this.canvas.height,
@@ -1485,8 +1501,9 @@ export class Game {
     if (activeCfg?.characters) {
       for (const [id, cfg] of Object.entries(activeCfg.characters)) {
         if (cfg.spawnCondition?.enabled) continue;
-        const threshold = cfg.scoreThreshold != null ? cfg.scoreThreshold : 0;
-        if (this.score < threshold && !this.isFeverTime) continue;
+        const threshold = cfg.scoreThreshold != null ? Number(cfg.scoreThreshold) : 0;
+        // スコア閾値はフィーバー中も厳密に遵守 (未達のキャラは出ない)
+        if (this.score < threshold) continue;
         const weight = cfg.weight != null ? cfg.weight : 20;
         if (weight <= 0) continue;
 
@@ -1509,14 +1526,14 @@ export class Game {
     }
 
     for (let i = 0; i < count; i++) {
-      if (this.fishes.length >= maxCount) break;
+      if (this.getActiveFishCount() >= maxCount) break;
       const type = pickWeighted(targetPool, fallbackType);
       if (!type || activeCfg?.characters?.[type]?.spawnCondition?.enabled) continue;
-      this.fishes.push(new Fish(type, bounds, activeCfg, this.mode));
+      this.fishes.push(new Fish(type, bounds, activeCfg, this.mode, options));
     }
   }
 
-  spawnFishes(count, isInitial = false) {
+  spawnFishes(count, isInitial = false, options = {}) {
     const bounds = {
       width: this.canvas.width,
       height: this.canvas.height,
@@ -1539,8 +1556,9 @@ export class Game {
     if (activeCfg?.characters) {
       for (const [id, cfg] of Object.entries(activeCfg.characters)) {
         if (cfg.spawnCondition?.enabled) continue;
-        const threshold = cfg.scoreThreshold != null ? cfg.scoreThreshold : 0;
-        if (this.score < threshold && !this.isFeverTime) continue;
+        const threshold = cfg.scoreThreshold != null ? Number(cfg.scoreThreshold) : 0;
+        // スコア閾値はフィーバー中も厳密に遵守 (未達のキャラは出ない)
+        if (this.score < threshold) continue;
         const weight = cfg.weight != null ? cfg.weight : 20;
         if (weight <= 0) continue;
 
@@ -1564,8 +1582,10 @@ export class Game {
       candidates.push({ id: fallback, desired: 4, current: 0, deficit: 4, weight: 20 });
     }
 
+    const fishOptions = { isInitial, ...options };
+
     for (let i = 0; i < count; i++) {
-      if (this.fishes.length >= maxCount) break;
+      if (this.getActiveFishCount() >= maxCount) break;
 
       // 1. 目標数に対して不足（deficit > 0）しているキャラを優先抽出
       const deficitCandidates = candidates.filter(c => c.deficit > 0);
@@ -1600,8 +1620,37 @@ export class Game {
       }
 
       if (selectedCharId) {
-        this.fishes.push(new Fish(selectedCharId, bounds, activeCfg, this.mode, { isInitial }));
+        this.fishes.push(new Fish(selectedCharId, bounds, activeCfg, this.mode, fishOptions));
         currentCounts[selectedCharId] = (currentCounts[selectedCharId] || 0) + 1;
+      }
+    }
+  }
+
+  // スコア閾値到達時の即時アンロック出現（新キャラ解禁を即座に水槽へ演出表示）
+  checkScoreThresholdUnlock() {
+    if (this.state !== GAME_STATES.PLAYING) return;
+    const activeCfg = this.getActiveDevConfig();
+    if (!activeCfg?.characters) return;
+    if (!this.unlockedScoreChars) this.unlockedScoreChars = new Set();
+
+    const bounds = {
+      width: this.canvas.width,
+      height: this.canvas.height,
+      safeTop: this.safeTop,
+      safeBottom: this.safeBottom
+    };
+
+    for (const [id, cfg] of Object.entries(activeCfg.characters)) {
+      const threshold = cfg.scoreThreshold != null ? Number(cfg.scoreThreshold) : 0;
+      if (threshold > 0 && this.score >= threshold && !this.unlockedScoreChars.has(id)) {
+        this.unlockedScoreChars.add(id);
+        // スコア条件を満たしたキャラを即座に水槽内にダイレクトスポーン (ウェルカム出現)
+        if (!cfg.spawnCondition?.enabled) {
+          this.fishes.push(new Fish(id, bounds, activeCfg, this.mode, { isInstantSpawn: true }));
+          const charName = cfg.name || id;
+          this.renderer.addFloatingText(`✨ ${charName} 解禁!`, this.canvas.width * 0.5, this.canvas.height * 0.38, '#facc15', 30);
+          sound.playSuccess(1);
+        }
       }
     }
   }
@@ -1823,17 +1872,27 @@ export class Game {
     const maxCount = this.isFeverTime ? feverLimit : baseTarget;
 
     if (this.state === GAME_STATES.PLAYING && maxCount > 0) {
-      const minThreshold = activeCfg?.minTargetThreshold ?? 2;
+      const minThreshold = activeCfg?.minTargetThreshold ?? 3;
       const currentTargetCount = this.getTargetFishCount();
-      // ターゲット枯渇防止：ターゲット魚が下限閾値以下になった場合のみ、最低限必要な数（救済補充）を追加
-      if (currentTargetCount <= minThreshold && this.fishes.length < maxCount) {
-        const rescueNeeded = Math.max(1, (minThreshold + 1) - currentTargetCount);
-        this.spawnTargetFishes(Math.min(rescueNeeded, maxCount - this.fishes.length));
+      const activeTotal = this.getActiveFishCount();
+
+      // 1. ターゲット枯渇レスキュー：ターゲット魚が下限以下、または獲りきって0匹になった瞬間
+      if (currentTargetCount <= minThreshold && activeTotal < maxCount) {
+        // 獲りきって0匹、またはフィーバータイム中は画面内に即時直接ポップ（空っぽ撲滅）
+        const isUrgent = (currentTargetCount === 0 || this.isFeverTime);
+        const rescueNeeded = isUrgent
+          ? Math.max(3, minThreshold + 1)
+          : Math.max(1, (minThreshold + 1) - currentTargetCount);
+        this.spawnTargetFishes(Math.min(rescueNeeded, maxCount - activeTotal), { isInstantSpawn: isUrgent });
       }
 
-      // 画面内の空き枠は、各キャラの目標表示数（count）と重みに従って不足キャラを優先補充（邪魔キャラ・オトリも設定通り出現）
-      if (this.fishes.length < maxCount) {
-        this.spawnFishes(Math.min(this.isFeverTime ? 8 : 4, maxCount - this.fishes.length));
+      // 2. 画面内の空き枠補充（各キャラの目標表示数 count と出現重み weight に準拠）
+      const updatedActiveTotal = this.getActiveFishCount();
+      if (updatedActiveTotal < maxCount) {
+        const refillCount = this.isFeverTime
+          ? Math.min(12, maxCount - updatedActiveTotal)
+          : Math.min(4, maxCount - updatedActiveTotal);
+        this.spawnFishes(refillCount, false, { isInstantSpawn: this.isFeverTime });
       }
     }
 
@@ -2111,6 +2170,10 @@ export class Game {
       gainedScore = basePoint; // 負のスコア設定の場合
       this.score = Math.max(0, this.score + gainedScore);
     }
+
+    // スコア加算に伴うスコア閾値解禁キャラの即時出現チェック＆スコア条件判定
+    this.checkScoreThresholdUnlock();
+    this.checkSpawnConditions('score');
 
     sound.playSuccess(this.combo);
     this.renderer.addSplash(fish.x, fish.y, '#38bdf8');
