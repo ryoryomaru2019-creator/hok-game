@@ -2504,7 +2504,12 @@ export class Game {
       }
 
       const uid = item.internal_user_id || item.tag;
-      if (blockedUsers.includes(uid) || (item.internal_user_id && blockedUsers.includes(item.internal_user_id)) || (item.tag && blockedUsers.includes(item.tag))) {
+      if (
+        (item.id && blockedUsers.includes(item.id)) ||
+        blockedUsers.includes(uid) ||
+        (item.internal_user_id && blockedUsers.includes(item.internal_user_id)) ||
+        (item.tag && blockedUsers.includes(item.tag))
+      ) {
         return false; // ランキングに反映させない（ブロック指定）
       }
 

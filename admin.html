@@ -2423,7 +2423,10 @@
                       <input type="text" id="adminRankingSearchInput" class="admin-text-input" placeholder="🔍 ユーザー名 または 内部ID / タグで検索...">
                     </div>
                     <div class="ranking-batch-actions">
-                      <button type="button" id="btnBatchDeleteRanking" class="btn-secondary-sm btn-danger-action" title="チェックしたユーザーのランキングデータを一括削除します">
+                      <button type="button" id="btnSyncOnlineRankingAdmin" class="btn-secondary-sm" style="background:rgba(56,189,248,0.18); border-color:#38bdf8; color:#38bdf8;" title="オンライン世界ランキング (GAS) から最新データを取得・統合します">
+                        🌐 世界ランキング同期
+                      </button>
+                      <button type="button" id="btnBatchDeleteRanking" class="btn-secondary-sm btn-danger-action" title="チェックしたユーザーのランキングデータを一括削除します (オンライン側からも削除)">
                         🗑️ 選択IDを一括削除
                       </button>
                       <button type="button" id="btnBatchToggleBlockRanking" class="btn-secondary-sm" title="チェックしたユーザーをランキング非表示（ブロック）/解除します">
@@ -2434,6 +2437,7 @@
                       </button>
                     </div>
                   </div>
+                  <div id="adminRankingSyncStatus" style="font-size:12px; color:#94a3b8; margin:-4px 0 8px 0; min-height:16px;"></div>
 
                   <!-- ランキング一覧テーブル -->
                   <div class="ranking-table-wrapper">

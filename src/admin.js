@@ -8,7 +8,7 @@ import { t } from './i18n.js';
 import confetti from 'canvas-confetti';
 import { verifyCredentials, isAuthenticated, setAuthenticated, logout, recordLoginLog, getLoginLogs, clearLoginLogs } from './auth.js';
 import { trackEvent } from './analytics.js';
-import { getOnlineRankingApiUrl, setOnlineRankingApiUrl, testOnlineRankingConnection, migrateLocalScoresToOnline } from './ranking_api.js';
+import { getOnlineRankingApiUrl, setOnlineRankingApiUrl, testOnlineRankingConnection, migrateLocalScoresToOnline, deleteScoreFromOnline, fetchOnlineLeaderboard, addDeletedRankingIds, getDeletedRankingIds } from './ranking_api.js';
 
 const DEFAULT_CONFIG = {
   onlineRankingApiUrl: 'https://script.google.com/macros/s/AKfycbzER9ZtozR_YyLvtStJ_KXhkyJxqiXsJjRLDZYieXfGbK-ZKefpQQqQTT_mUMe44mHHtg/exec',
@@ -238,7 +238,7 @@ window.addEventListener('DOMContentLoaded', () => {
       if (adminLoginErrorMsg) adminLoginErrorMsg.classList.add('hidden');
       if (adminLoginOverlay) adminLoginOverlay.style.display = 'none';
       trackEvent('admin_login_success', { user: username });
-      try { sound.init(); sound.playSuccess(1); } catch (e) {}
+      try { sound.init(); sound.playSuccess(1); } catch (e) { }
     } else {
       if (adminLoginErrorMsg) {
         adminLoginErrorMsg.classList.remove('hidden');
@@ -247,7 +247,7 @@ window.addEventListener('DOMContentLoaded', () => {
         adminLoginErrorMsg.style.animation = 'shake 0.4s ease';
       }
       trackEvent('admin_login_fail', { user: username });
-      try { sound.init(); sound.playError(); } catch (e) {}
+      try { sound.init(); sound.playError(); } catch (e) { }
     }
   });
 
@@ -259,7 +259,7 @@ window.addEventListener('DOMContentLoaded', () => {
       if (adminLoginErrorMsg) adminLoginErrorMsg.classList.add('hidden');
       checkAuthGate();
       trackEvent('admin_logout');
-      try { sound.init(); sound.playTap(); } catch (e) {}
+      try { sound.init(); sound.playTap(); } catch (e) { }
     }
   });
 
@@ -286,7 +286,7 @@ window.addEventListener('DOMContentLoaded', () => {
   btnOpenLoginLogs?.addEventListener('click', () => {
     renderLoginLogsTable();
     loginLogsModal?.classList.remove('hidden');
-    try { sound.init(); sound.playTap(); } catch (e) {}
+    try { sound.init(); sound.playTap(); } catch (e) { }
   });
 
   const closeLoginLogsModal = () => loginLogsModal?.classList.add('hidden');
@@ -300,7 +300,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (confirm('すべてのログイン履歴ログを消去しますか？')) {
       clearLoginLogs();
       renderLoginLogsTable();
-      try { sound.init(); sound.playTap(); } catch (e) {}
+      try { sound.init(); sound.playTap(); } catch (e) { }
     }
   });
 
@@ -2946,7 +2946,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (!currentConfig.baitConfig) currentConfig.baitConfig = JSON.parse(JSON.stringify(DEFAULT_BAIT_CONFIG));
     const bCfg = currentConfig.baitConfig;
     const curValues = currentBaitScope === 'all' ? { ...bCfg } : { ...(bCfg.modeConfigs?.[currentBaitScope] || {}) };
-    
+
     // 全モードへ展開
     ['karei', 'hirame', 'hirai'].forEach(m => {
       if (!bCfg.modeConfigs[m]) bCfg.modeConfigs[m] = {};
@@ -3631,7 +3631,7 @@ window.addEventListener('DOMContentLoaded', () => {
         },
         startConfig: JSON.parse(JSON.stringify(DEFAULT_START_CONFIG)),
         baitConfig: JSON.parse(JSON.stringify(DEFAULT_BAIT_CONFIG)),
-  textConfig: JSON.parse(JSON.stringify(DEFAULT_TEXT_CONFIG)),
+        textConfig: JSON.parse(JSON.stringify(DEFAULT_TEXT_CONFIG)),
         playerTitles: JSON.parse(JSON.stringify(DEFAULT_PLAYER_TITLES)),
         xShareTemplate: DEFAULT_X_SHARE_TEMPLATE,
         characters: { ...DEFAULT_CHARACTER_SETTINGS },
@@ -4357,7 +4357,7 @@ window.addEventListener('DOMContentLoaded', () => {
     saveCurrentConfigToStorage();
     renderConfigMatrixTable(matrixCurrentMode);
     updateBaitConditionUI();
-    try { sound.init(); sound.playTap(); } catch (err) {}
+    try { sound.init(); sound.playTap(); } catch (err) { }
   }
 
   // 設定項目ラベルセル生成ヘルパー (全モードへコピー 📃▶ & デフォルトに戻す ↵ アイコンボタン付き)
@@ -5253,7 +5253,7 @@ window.addEventListener('DOMContentLoaded', () => {
         saveCurrentConfigToStorage();
         renderConfigMatrixTable(matrixCurrentMode);
         updateBaitConditionUI();
-        try { sound.init(); sound.playSuccess(1); } catch (err) {}
+        try { sound.init(); sound.playSuccess(1); } catch (err) { }
         return;
       }
 
@@ -5285,7 +5285,7 @@ window.addEventListener('DOMContentLoaded', () => {
           saveCurrentConfigToStorage();
           renderConfigMatrixTable(matrixCurrentMode);
           syncSimCanvasCount();
-          try { sound.init(); sound.playSuccess(1); } catch (err) {}
+          try { sound.init(); sound.playSuccess(1); } catch (err) { }
           return;
         }
 
@@ -5341,7 +5341,7 @@ window.addEventListener('DOMContentLoaded', () => {
         renderConfigMatrixTable(matrixCurrentMode);
         syncUIForActiveChar();
         syncSimCanvasCount();
-        try { sound.init(); sound.playSuccess(1); } catch (err) {}
+        try { sound.init(); sound.playSuccess(1); } catch (err) { }
         return;
       }
     }
@@ -5385,7 +5385,7 @@ window.addEventListener('DOMContentLoaded', () => {
         saveCurrentConfigToStorage();
         renderConfigMatrixTable(matrixCurrentMode);
         updateBaitConditionUI();
-        try { sound.init(); sound.playSuccess(1); } catch (err) {}
+        try { sound.init(); sound.playSuccess(1); } catch (err) { }
         return;
       }
 
@@ -5418,7 +5418,7 @@ window.addEventListener('DOMContentLoaded', () => {
           saveCurrentConfigToStorage();
           renderConfigMatrixTable(matrixCurrentMode);
           syncSimCanvasCount();
-          try { sound.init(); sound.playSuccess(1); } catch (err) {}
+          try { sound.init(); sound.playSuccess(1); } catch (err) { }
           return;
         }
 
@@ -5472,7 +5472,7 @@ window.addEventListener('DOMContentLoaded', () => {
         renderConfigMatrixTable(matrixCurrentMode);
         syncUIForActiveChar();
         syncSimCanvasCount();
-        try { sound.init(); sound.playSuccess(1); } catch (err) {}
+        try { sound.init(); sound.playSuccess(1); } catch (err) { }
         return;
       }
     }
@@ -6215,28 +6215,30 @@ window.addEventListener('DOMContentLoaded', () => {
 
         itemEl.innerHTML = `
           <div class="track-info-cell">
-            <label class="track-enable-toggle" style="display:inline-flex; align-items:center; gap:4px; cursor:pointer;" title="ゲーム本体で表示・再生可能にするか設定">
+            <label class="track-enable-toggle" style="display:inline-flex; align-items:center; gap:4px; cursor:pointer; flex-shrink:0;" title="ゲーム本体で表示・再生可能にするか設定">
               <input type="checkbox" class="track-enable-checkbox" ${isEnabled ? 'checked' : ''} style="width:16px; height:16px; accent-color:#38bdf8; cursor:pointer;">
               <span class="track-enable-label" style="font-size:11px; font-weight:800; color:${isEnabled ? '#38bdf8' : '#94a3b8'};">${isEnabled ? 'ON' : 'OFF'}</span>
             </label>
-            <span class="track-index-num" style="color:#64748b; font-size:11px; font-weight:900;">#${idx + 1}</span>
+            <span class="track-index-num">#${idx + 1}</span>
             <button type="button" class="btn-track-play ${isCur && isPlaying ? 'playing' : ''}" title="${isCur && isPlaying ? '停止' : 'この曲を再生'}">
               ${isCur && isPlaying ? '⏹' : '▶'}
             </button>
             <span class="track-name-text" style="${isEnabled ? '' : 'text-decoration: line-through; color: #94a3b8;'}" title="${track.title}">${track.title}</span>
             ${isDefault ? '<span class="track-default-badge" title="ゲーム初期起動・初期選択される最優先デフォルト曲です">⭐ デフォルト曲</span>' : ''}
           </div>
-          <div class="track-middle-cell">
-            <div class="track-weight-box" title="ランダム選曲時の抽選割合(重み)。全曲の比率から実質確率を自動算出します。">
-              <span class="track-weight-label">🎲 割合:</span>
-              <input type="number" class="track-weight-input" min="1" max="100" value="${weight}" data-index="${idx}">
-              <span class="track-weight-pct" title="ランダム再生時の実質確率">(${effectivePct}%)</span>
+          <div class="track-controls-row">
+            <div class="track-middle-cell">
+              <div class="track-weight-box" title="ランダム選曲時の抽選割合(重み)。全曲の比率から実質確率を自動算出します。">
+                <span class="track-weight-label">🎲 割合:</span>
+                <input type="number" class="track-weight-input" min="1" max="100" value="${weight}" data-index="${idx}">
+                <span class="track-weight-pct" title="ランダム再生時の実質確率">(${effectivePct}%)</span>
+              </div>
             </div>
-          </div>
-          <div class="track-actions-cell">
-            <button type="button" class="btn-track-order btn-order-up" title="上へ移動 (一番上に来た曲が自動的にデフォルト曲になります)" ${idx === 0 ? 'disabled' : ''}>▲</button>
-            <button type="button" class="btn-track-order btn-order-down" title="下へ移動" ${idx === playlist.length - 1 ? 'disabled' : ''}>▼</button>
-            <button type="button" class="btn-track-delete" title="削除" ${playlist.length <= 1 ? 'disabled' : ''}>🗑️</button>
+            <div class="track-actions-cell">
+              <button type="button" class="btn-track-order btn-order-up" title="上へ移動 (一番上に来た曲が自動的にデフォルト曲になります)" ${idx === 0 ? 'disabled' : ''}>▲</button>
+              <button type="button" class="btn-track-order btn-order-down" title="下へ移動" ${idx === playlist.length - 1 ? 'disabled' : ''}>▼</button>
+              <button type="button" class="btn-track-delete" title="削除" ${playlist.length <= 1 ? 'disabled' : ''}>🗑️</button>
+            </div>
           </div>
         `;
 
@@ -8650,6 +8652,8 @@ window.addEventListener('DOMContentLoaded', () => {
     const adminRankingTableBody = document.getElementById('adminRankingTableBody');
     const adminRankingSearchInput = document.getElementById('adminRankingSearchInput');
     const chkSelectAllRanking = document.getElementById('chkSelectAllRanking');
+    const btnSyncOnlineRankingAdmin = document.getElementById('btnSyncOnlineRankingAdmin');
+    const adminRankingSyncStatus = document.getElementById('adminRankingSyncStatus');
     const btnBatchDeleteRanking = document.getElementById('btnBatchDeleteRanking');
     const btnBatchToggleBlockRanking = document.getElementById('btnBatchToggleBlockRanking');
     const btnResetMockLeaderboard = document.getElementById('btnResetMockLeaderboard');
@@ -8669,7 +8673,36 @@ window.addEventListener('DOMContentLoaded', () => {
     let currentPeriod = 'all';
     let currentMode = 'all';
     let searchQuery = '';
-    let editingIndex = -1;
+    let editingEntryId = null;
+
+    function setRankingSyncStatus(html) {
+      if (adminRankingSyncStatus) {
+        adminRankingSyncStatus.innerHTML = html;
+      }
+    }
+
+    async function syncOnlineRankingsIntoAdmin(showLoading = true) {
+      const apiUrl = getOnlineRankingApiUrl();
+      if (!apiUrl) {
+        if (showLoading) setRankingSyncStatus('<span style="color:#f59e0b;">⚠️ オンラインランキングAPI URLが未設定です。</span>');
+        return;
+      }
+      if (showLoading) {
+        setRankingSyncStatus('<span style="color:#38bdf8;">🔄 世界ランキング (GAS) から最新データを同期中...</span>');
+      }
+      try {
+        const onlineList = await fetchOnlineLeaderboard('yearly', 'all', []);
+        renderRankingTable();
+        setRankingSyncStatus(`<span style="color:#22c55e;">✅ 世界ランキング同期完了（オンライン取得: ${onlineList.length}件）</span>`);
+      } catch (err) {
+        setRankingSyncStatus('<span style="color:#f43f5e;">❌ 世界ランキングの同期に失敗しました。ローカルデータを表示しています。</span>');
+      }
+    }
+
+    btnSyncOnlineRankingAdmin?.addEventListener('click', () => {
+      try { sound.init(); sound.playTap(); } catch (e) { }
+      syncOnlineRankingsIntoAdmin(true);
+    });
 
     const modePills = document.querySelectorAll('#adminRankingModePills .btn-micro');
     modePills.forEach(btn => {
@@ -8684,12 +8717,12 @@ window.addEventListener('DOMContentLoaded', () => {
     function getStoredLeaderboard() {
       try {
         const raw = localStorage.getItem('hirame_leaderboard');
-        if (raw) {
+        if (raw !== null) {
           const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          if (Array.isArray(parsed)) return parsed;
         }
       } catch (e) { }
-      // 初期データ設定
+      // 初回のみ初期データ設定（明示的に全削除された場合はモックで復活させない）
       localStorage.setItem('hirame_leaderboard', JSON.stringify(DEFAULT_LEADERBOARD_ENTRIES));
       return JSON.parse(JSON.stringify(DEFAULT_LEADERBOARD_ENTRIES));
     }
@@ -8729,14 +8762,28 @@ window.addEventListener('DOMContentLoaded', () => {
       if (!adminRankingTableBody) return;
       const allEntries = getStoredLeaderboard();
       const blockedIds = getBlockedUserIds();
+      const deletedIds = getDeletedRankingIds();
 
       // ソート: スコア降順
       allEntries.sort((a, b) => (b.score || 0) - (a.score || 0));
 
+      const now = Date.now();
       // 絞り込み
       const filtered = allEntries.filter(entry => {
-        if (currentPeriod !== 'all' && entry.period && entry.period !== currentPeriod) {
+        if (entry.id && deletedIds.has(entry.id)) {
           return false;
+        }
+        if (currentPeriod !== 'all') {
+          if (entry.period) {
+            if (entry.period !== currentPeriod) return false;
+          } else if (entry.played_at) {
+            const t = new Date(entry.played_at).getTime();
+            const diffMs = now - t;
+            if (currentPeriod === 'daily' && diffMs > 86400000) return false;
+            if (currentPeriod === 'weekly' && diffMs > 86400000 * 7) return false;
+            if (currentPeriod === 'monthly' && diffMs > 86400000 * 30) return false;
+            if (currentPeriod === 'yearly' && diffMs > 86400000 * 365) return false;
+          }
         }
         if (currentMode !== 'all' && entry.mode && entry.mode !== currentMode) {
           return false;
@@ -8746,7 +8793,8 @@ window.addEventListener('DOMContentLoaded', () => {
           const matchName = (entry.name || '').toLowerCase().includes(q);
           const matchId = (entry.id || '').toLowerCase().includes(q);
           const matchTitle = (entry.title || '').toLowerCase().includes(q);
-          if (!matchName && !matchId && !matchTitle) return false;
+          const matchUid = (entry.internal_user_id || '').toLowerCase().includes(q);
+          if (!matchName && !matchId && !matchTitle && !matchUid) return false;
         }
         return true;
       });
@@ -8873,7 +8921,7 @@ window.addEventListener('DOMContentLoaded', () => {
         const item = all.find(x => x.id === id);
         if (!item) return;
 
-        editingIndex = all.findIndex(x => x.id === id);
+        editingEntryId = item.id;
         if (editUserId) editUserId.value = item.id;
         if (editPlayerName) editPlayerName.value = item.name || '';
         if (editScore) editScore.value = item.score || 0;
@@ -8891,9 +8939,11 @@ window.addEventListener('DOMContentLoaded', () => {
         if (isCurrentlyBlocked) {
           const next = blocked.filter(x => x !== id);
           saveBlockedUserIds(next);
+          setRankingSyncStatus(`<span style="color:#22c55e;">⭕ ID【${escapeHtml(id)}】のブロックを解除しました。</span>`);
         } else {
           blocked.push(id);
           saveBlockedUserIds(blocked);
+          setRankingSyncStatus(`<span style="color:#f59e0b;">🚫 ID【${escapeHtml(id)}】を非表示（ブロック）に設定しました。※ブロックはこのブラウザ＋連携ゲームタブに即時反映されます。</span>`);
         }
 
         renderRankingTable();
@@ -8901,12 +8951,12 @@ window.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      // 3. 単一削除
+      // 3. 単一削除 (ローカル ＋ 復活防止リスト ＋ オンラインGAS API削除)
       if (deleteBtn) {
         const id = deleteBtn.dataset.id;
         const confirmed = await showAdminConfirm({
           title: 'エントリー削除の確認',
-          message: `内部ID【${id}】のランキングデータを完全に削除しますか？\n※この操作は取り消せません。`,
+          message: `内部ID【${id}】のランキングデータを削除しますか？\n（ローカルとオンライン世界ランキングの両方から削除を試行します）\n※この操作は取り消せません。`,
           icon: '🗑️',
           confirmText: 'はい (削除する)',
           cancelText: 'いいえ (キャンセル)',
@@ -8914,10 +8964,19 @@ window.addEventListener('DOMContentLoaded', () => {
         });
         if (!confirmed) return;
 
+        addDeletedRankingIds([id]);
         const all = getStoredLeaderboard();
         const next = all.filter(x => x.id !== id);
         saveStoredLeaderboard(next);
         renderRankingTable();
+
+        setRankingSyncStatus(`<span style="color:#38bdf8;">🔄 ID【${escapeHtml(id)}】をオンライン世界ランキングから削除中...</span>`);
+        const onlineOk = await deleteScoreFromOnline(id, '');
+        if (onlineOk) {
+          setRankingSyncStatus(`<span style="color:#22c55e;">✅ ID【${escapeHtml(id)}】をローカルおよびオンライン世界ランキングから削除しました！</span>`);
+        } else {
+          setRankingSyncStatus(`<span style="color:#f59e0b;">⚠️ ローカル削除＆復活防止は完了しました。オンライン側（GAS）に該当IDが見つからないか通信に失敗したため、必要ならスプレッドシート側をご確認ください。</span>`);
+        }
         try { sound.init(); sound.playSuccess(1); } catch (err) { }
         return;
       }
@@ -8925,32 +8984,35 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // 編集モーダル保存
     btnEditSave?.addEventListener('click', () => {
-      if (editingIndex < 0) return;
+      if (!editingEntryId) return;
       const all = getStoredLeaderboard();
-      if (!all[editingIndex]) return;
+      const targetItem = all.find(x => x.id === editingEntryId);
+      if (!targetItem) return;
 
       const newName = (editPlayerName?.value || '').trim() || '名無し';
       const newScore = Math.max(0, parseInt(editScore?.value, 10) || 0);
 
-      all[editingIndex].name = newName;
-      all[editingIndex].score = newScore;
-      all[editingIndex].timestamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
+      targetItem.name = newName;
+      targetItem.score = newScore;
+      targetItem.timestamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
 
       saveStoredLeaderboard(all);
       if (editModal) editModal.classList.add('hidden');
-      editingIndex = -1;
+      const savedId = editingEntryId;
+      editingEntryId = null;
       renderRankingTable();
+      setRankingSyncStatus(`<span style="color:#22c55e;">✅ ID【${escapeHtml(savedId)}】をローカル更新しました。（※GAS側は編集API未対応のため、世界ランキング全体へ反映する場合は削除またはスプレッドシート直接編集を行ってください）</span>`);
       try { sound.init(); sound.playSuccess(1); } catch (e) { }
     });
 
     const closeEdit = () => {
       if (editModal) editModal.classList.add('hidden');
-      editingIndex = -1;
+      editingEntryId = null;
     };
     btnEditCancel?.addEventListener('click', closeEdit);
     btnEditClose?.addEventListener('click', closeEdit);
 
-    // 一括削除
+    // 一括削除 (ローカル ＋ 復活防止リスト ＋ オンラインGAS API削除)
     btnBatchDeleteRanking?.addEventListener('click', async () => {
       const checkedBoxes = adminRankingTableBody?.querySelectorAll('.ranking-row-chk:checked');
       if (!checkedBoxes || checkedBoxes.length === 0) {
@@ -8961,7 +9023,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
       const confirmed = await showAdminConfirm({
         title: '選択エントリー一括削除',
-        message: `選択された ${idsToDelete.length} 件のランキングデータを一括削除しますか？\n対象ID: ${idsToDelete.join(', ')}`,
+        message: `選択された ${idsToDelete.length} 件のランキングデータを一括削除しますか？\n（ローカルとオンライン世界ランキングの両方から削除を試行します）\n対象ID: ${idsToDelete.join(', ')}`,
         icon: '🗑️',
         confirmText: 'はい (一括削除)',
         cancelText: 'いいえ (キャンセル)',
@@ -8969,10 +9031,20 @@ window.addEventListener('DOMContentLoaded', () => {
       });
       if (!confirmed) return;
 
+      addDeletedRankingIds(idsToDelete);
       const all = getStoredLeaderboard();
       const next = all.filter(x => !idsToDelete.includes(x.id));
       saveStoredLeaderboard(next);
       renderRankingTable();
+
+      setRankingSyncStatus(`<span style="color:#38bdf8;">🔄 ${idsToDelete.length}件をオンライン世界ランキングから削除中...</span>`);
+      const results = await Promise.all(idsToDelete.map(id => deleteScoreFromOnline(id, '')));
+      const okCount = results.filter(Boolean).length;
+      if (okCount === idsToDelete.length) {
+        setRankingSyncStatus(`<span style="color:#22c55e;">✅ ${idsToDelete.length}件すべてをローカルおよびオンライン世界ランキングから削除しました！</span>`);
+      } else {
+        setRankingSyncStatus(`<span style="color:#f59e0b;">⚠️ ローカル削除＆復活防止は完了しました（オンライン削除成功: ${okCount}/${idsToDelete.length}件）。</span>`);
+      }
       try { sound.init(); sound.playSuccess(1); } catch (err) { }
     });
 
@@ -9018,6 +9090,8 @@ window.addEventListener('DOMContentLoaded', () => {
 
     window.renderRankingManager = renderRankingTable;
     renderRankingTable();
+    // 起動時にオンライン世界ランキング (GAS) から最新データをバックグラウンド同期
+    syncOnlineRankingsIntoAdmin(false);
   }
 
   // ランキング管理モデレーション初期化
@@ -9072,7 +9146,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // 1. URL保存
     btnSave?.addEventListener('click', () => {
-      try { sound.init(); sound.playTap(); } catch (e) {}
+      try { sound.init(); sound.playTap(); } catch (e) { }
       const val = (inputUrl.value || '').trim();
       setOnlineRankingApiUrl(val);
       if (currentConfig) {
@@ -9086,7 +9160,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // 2. 接続テスト (ping)
     btnTest?.addEventListener('click', async () => {
-      try { sound.init(); sound.playTap(); } catch (e) {}
+      try { sound.init(); sound.playTap(); } catch (e) { }
       const val = (inputUrl.value || '').trim();
       if (!val) {
         if (statusPing) statusPing.innerHTML = '<span style="color:#f43f5e; font-weight:700;">❌ URLが入力されていません</span>';
@@ -9097,7 +9171,7 @@ window.addEventListener('DOMContentLoaded', () => {
       const res = await testOnlineRankingConnection(val);
       const elapsed = Date.now() - startT;
       if (res.success) {
-        try { sound.playSuccess?.(1) || sound.playTap?.(); } catch (e) {}
+        try { sound.playSuccess?.(1) || sound.playTap?.(); } catch (e) { }
         if (statusPing) {
           statusPing.innerHTML = '<span style="color:#22c55e; font-weight:700;">✅ 接続成功！ (' + elapsed + 'ms)</span> - ' + (res.data?.message || 'OK');
         }
@@ -9110,7 +9184,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // 3. 既存ローカルスコアの即時マイグレーション実行
     btnMigrate?.addEventListener('click', async () => {
-      try { sound.init(); sound.playTap(); } catch (e) {}
+      try { sound.init(); sound.playTap(); } catch (e) { }
       const val = (inputUrl.value || '').trim();
       if (!val) {
         if (msgMigration) msgMigration.innerHTML = '<span style="color:#f43f5e;">先にオンラインランキングURLを登録してください。</span>';
@@ -9118,12 +9192,12 @@ window.addEventListener('DOMContentLoaded', () => {
       }
       if (btnMigrate) btnMigrate.disabled = true;
       if (msgMigration) msgMigration.innerHTML = '<span style="color:#c084fc;">📤 送信中... しばらくお待ちください</span>';
-      
+
       const success = await migrateLocalScoresToOnline();
       if (btnMigrate) btnMigrate.disabled = false;
       updateUnsyncedCount();
       if (success) {
-        try { sound.playSuccess?.(2) || sound.playTap?.(); } catch (e) {}
+        try { sound.playSuccess?.(2) || sound.playTap?.(); } catch (e) { }
         if (msgMigration) msgMigration.innerHTML = '<span style="color:#22c55e; font-weight:700;">🎉 未同期スコアを正常にオンライン世界ランキングへ一括送信しました！</span>';
       } else {
         if (msgMigration) msgMigration.innerHTML = '<span style="color:#94a3b8;">未同期の実スコアがないか、送信処理が完了しています。</span>';
@@ -9132,7 +9206,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // 4. GASスクリプトコードをコピー
     btnCopyGas?.addEventListener('click', () => {
-      try { sound.init(); sound.playTap(); } catch (e) {}
+      try { sound.init(); sound.playTap(); } catch (e) { }
       const gasCode = "/**\n * ============================================================================\n * HoK！ ~華麗にヒラメいた！~ オンライン世界ランキング API (Google Apps Script)\n * ============================================================================\n * \n * 【セットアップ手順】\n * 1. Google ドライブで新規「Google スプレッドシート」を作成します。\n *    （名前例: HoK_World_Rankings）\n * 2. メニュー「拡張機能」 > 「Apps Script」を開きます。\n * 3. 既存のコードを全て消去し、このスクリプトの内容をすべて貼り付けて保存（Ctrl+S）します。\n * 4. 画面右上の「デプロイ」 > 「新しいデプロイ」をクリックします。\n * 5. 歯車アイコン「種類の選択」で「ウェブアプリ」を選択します。\n *    - 説明: HoK Ranking API\n *    - 次のユーザーとして実行: 自分 (アクセス権限を持つユーザー)\n *    - アクセスできるユーザー: 全員 (Anyone)  ← ★必ず「全員」に設定してください\n * 6. 「デプロイ」をクリックし、初回のみ「アクセスを承認」を完了します。\n * 7. 発行された「ウェブアプリの URL」をコピーし、管理コンソールまたはゲーム設定に設定します。\n */\n\nconst SHEET_NAME = 'Rankings';\n\n// 初期化（シートがなければ自動作成してヘッダーを設定）\nfunction getOrCreateSheet() {\n  const ss = SpreadsheetApp.getActiveSpreadsheet();\n  let sheet = ss.getSheetByName(SHEET_NAME);\n  if (!sheet) {\n    sheet = ss.insertSheet(SHEET_NAME);\n    const headers = [\n      'ID', 'InternalUserID', 'PlayerName', 'PlayerTag',\n      'Score', 'Mode', 'MaxCombo', 'Title',\n      'PlayedAt', 'CreatedAt', 'Deleted'\n    ];\n    sheet.appendRow(headers);\n    sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#0f172a').setFontColor('#38bdf8');\n    sheet.setFrozenRows(1);\n  }\n  return sheet;\n}\n\n// レスポンス返却用ヘルパー\nfunction makeJsonResponse(data) {\n  return ContentService.createTextOutput(JSON.stringify(data))\n    .setMimeType(ContentService.MimeType.JSON);\n}\n\n// GETリクエスト処理（ランキング取得 / 接続テスト / フォールバック送信）\nfunction doGet(e) {\n  try {\n    const params = e ? e.parameter : {};\n    const action = params.action || 'get';\n\n    // 1. 接続確認 ping\n    if (action === 'ping') {\n      return makeJsonResponse({ status: 'ok', message: 'HoK Ranking API is online!', timestamp: Date.now() });\n    }\n\n    // 2. GET経由でのスコア登録（CORSフォールバック用）\n    if (action === 'submit') {\n      const payload = params.data ? JSON.parse(decodeURIComponent(params.data)) : params;\n      return handleScoreSubmission(payload);\n    }\n\n    // 3. GET経由での特定ID削除\n    if (action === 'delete') {\n      return handleScoreDeletion(params.id, params.internal_user_id);\n    }\n\n    // 4. ランキング取得 (action === 'get')\n    const mode = params.mode || 'all';      // 'all' | 'karei' | 'hirame' | 'hirai'\n    const period = params.period || 'yearly';// 'yearly' | 'monthly' | 'weekly' | 'daily'\n    const limit = Math.min(100, Math.max(10, parseInt(params.limit, 10) || 50));\n\n    const rankings = queryRankings(mode, period, limit);\n    return makeJsonResponse({\n      status: 'ok',\n      mode: mode,\n      period: period,\n      count: rankings.length,\n      rankings: rankings,\n      timestamp: Date.now()\n    });\n  } catch (err) {\n    return makeJsonResponse({ status: 'error', message: err.toString() });\n  }\n}\n\n// POSTリクエスト処理（スコア送信・マイグレーション・削除）\nfunction doPost(e) {\n  try {\n    let body = {};\n    if (e && e.postData && e.postData.contents) {\n      body = JSON.parse(e.postData.contents);\n    }\n    const action = body.action || 'submit';\n\n    if (action === 'delete') {\n      return handleScoreDeletion(body.id, body.internal_user_id);\n    }\n\n    return handleScoreSubmission(body);\n  } catch (err) {\n    return makeJsonResponse({ status: 'error', message: err.toString() });\n  }\n}\n\n// スコア登録処理（単一レコードまたはマイグレーション用配列対応）\nfunction handleScoreSubmission(payload) {\n  const sheet = getOrCreateSheet();\n  const entries = Array.isArray(payload.entries) ? payload.entries : (payload.score !== undefined ? [payload] : []);\n  const now = new Date();\n  const nowIso = now.toISOString();\n\n  let addedCount = 0;\n  for (let i = 0; i < entries.length; i++) {\n    const it = entries[i];\n    if (!it || typeof it.score !== 'number' || it.score < 0) continue;\n\n    // 不正スコアの簡易ガード（999,999点超え等は除外）\n    if (it.score > 999999) continue;\n\n    const id = it.id || ('lb_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6));\n    const internalUserId = String(it.internal_user_id || '').slice(0, 60);\n    const playerName = String(it.name || it.player_name || '名無し').slice(0, 16);\n    const playerTag = String(it.tag || '').slice(0, 10);\n    const score = Number(it.score);\n    const mode = String(it.mode || 'karei').toLowerCase();\n    const maxCombo = Number(it.maxCombo || 0);\n    const title = String(it.title || '見習い').slice(0, 30);\n    const playedAt = String(it.played_at || nowIso);\n\n    sheet.appendRow([\n      id, internalUserId, playerName, playerTag,\n      score, mode, maxCombo, title,\n      playedAt, nowIso, false // Deleted: false\n    ]);\n    addedCount++;\n  }\n\n  return makeJsonResponse({\n    status: 'ok',\n    addedCount: addedCount,\n    timestamp: Date.now()\n  });\n}\n\n// スコア削除処理（本人確認: IDとinternal_user_idが一致するもののみ論理削除）\nfunction handleScoreDeletion(id, internalUserId) {\n  if (!id) return makeJsonResponse({ status: 'error', message: 'Missing record id' });\n  const sheet = getOrCreateSheet();\n  const data = sheet.getDataRange().getValues();\n\n  let deleted = false;\n  for (let i = 1; i < data.length; i++) {\n    const rowId = String(data[i][0]);\n    const rowUser = String(data[i][1]);\n    if (rowId === id) {\n      // ユーザーIDが指定されている場合は検証\n      if (!internalUserId || rowUser === internalUserId) {\n        sheet.getRange(i + 1, 11).setValue(true); // Deleted = true\n        deleted = true;\n      }\n    }\n  }\n\n  return makeJsonResponse({ status: deleted ? 'ok' : 'not_found', deleted: deleted });\n}\n\n// ランキング抽出＆集計（1プレイヤー最大保持件数制御 ＆ ソート）\nfunction queryRankings(mode, period, limit) {\n  const sheet = getOrCreateSheet();\n  const rows = sheet.getDataRange().getValues();\n  if (rows.length <= 1) return [];\n\n  const now = Date.now();\n  const MS_DAY = 24 * 60 * 60 * 1000;\n  let periodMs = 365 * MS_DAY;\n  if (period === 'daily') periodMs = 1 * MS_DAY;\n  else if (period === 'weekly') periodMs = 7 * MS_DAY;\n  else if (period === 'monthly') periodMs = 30 * MS_DAY;\n\n  const validEntries = [];\n  for (let i = 1; i < rows.length; i++) {\n    const r = rows[i];\n    const isDeleted = !!r[10];\n    if (isDeleted) continue;\n\n    const rowMode = String(r[5] || '').toLowerCase();\n    if (mode !== 'all' && rowMode !== mode) continue;\n\n    const playedAtStr = r[8] || r[9];\n    const playedTime = new Date(playedAtStr).getTime();\n    if (isNaN(playedTime) || (now - playedTime > periodMs)) continue;\n\n    validEntries.push({\n      id: String(r[0]),\n      internal_user_id: String(r[1]),\n      name: String(r[2]),\n      tag: String(r[3]),\n      score: Number(r[4]) || 0,\n      mode: rowMode,\n      maxCombo: Number(r[6]) || 0,\n      title: String(r[7]),\n      played_at: String(playedAtStr),\n      date: formatDateRelative(playedTime, now)\n    });\n  }\n\n  // 同一プレイヤー（internal_user_id）ごとにハイスコア順にグループ化し、ベストスコアを優先\n  const playerMap = {};\n  for (let i = 0; i < validEntries.length; i++) {\n    const e = validEntries[i];\n    const key = e.internal_user_id || e.name;\n    if (!playerMap[key]) playerMap[key] = [];\n    playerMap[key].push(e);\n  }\n\n  const result = [];\n  Object.keys(playerMap).forEach(key => {\n    const list = playerMap[key];\n    list.sort((a, b) => b.score - a.score || b.maxCombo - a.maxCombo);\n    // 1人あたり最大3件までランキングに掲載\n    result.push(...list.slice(0, 3));\n  });\n\n  result.sort((a, b) => b.score - a.score || b.maxCombo - a.maxCombo);\n  return result.slice(0, limit);\n}\n\nfunction formatDateRelative(playedTime, now) {\n  const diffHours = (now - playedTime) / (1000 * 60 * 60);\n  if (diffHours < 1) return 'たった今';\n  if (diffHours < 24) return Math.floor(diffHours) + '時間前';\n  const diffDays = Math.floor(diffHours / 24);\n  if (diffDays === 1) return '昨日';\n  if (diffDays <= 7) return diffDays + '日前';\n  return new Date(playedTime).toLocaleDateString('ja-JP');\n}\n";
       navigator.clipboard.writeText(gasCode).then(() => {
         const oldHtml = btnCopyGas.innerHTML;
@@ -10533,7 +10607,7 @@ window.addEventListener('DOMContentLoaded', () => {
     });
 
     // Save button
-        btnSaveAmbient?.addEventListener('click', () => {
+    btnSaveAmbient?.addEventListener('click', () => {
       saveCurrentConfigToStorage();
       try { sound.init(); sound.playSuccess(1); } catch (e) { }
       const orig = btnSaveAmbient.innerHTML;
@@ -10541,7 +10615,7 @@ window.addEventListener('DOMContentLoaded', () => {
       setTimeout(() => { btnSaveAmbient.innerHTML = orig; }, 1800);
     });
 
-    
+
 
     // Reset button
     btnResetAmbient?.addEventListener('click', () => {
