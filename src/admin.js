@@ -907,15 +907,15 @@ window.addEventListener('DOMContentLoaded', () => {
         name: activeCharId,
         role: isDefaultTarget ? 'target' : 'disturber',
         pointValue: isDefaultTarget ? 10 : -5,
-        count: 20,
-        minTargetThreshold: 2,
-        speedMultiplier: 1.0,
+        count: 10,
+        minTargetThreshold: 3,
+        speedMultiplier: 1.5,
         lifetimeSec: 6.0,
-        randomTurnRate: 0.02,
+        randomTurnRate: 0.045,
         sizeScale: 1.0,
         beginnerAlert: true,
         weight: 20,
-        scoreThreshold: 150,
+        scoreThreshold: 0,
         spawnCondition: {
           enabled: false,
           timeSec: 0,
@@ -1617,21 +1617,21 @@ window.addEventListener('DOMContentLoaded', () => {
     }
 
     if (charCount && charCountVal) {
-      charCount.value = cfg.count ?? 20;
-      charCountVal.innerText = `${cfg.count ?? 20} 匹`;
+      charCount.value = cfg.count ?? 10;
+      charCountVal.innerText = `${cfg.count ?? 10} 匹`;
     }
 
     if (charMinTargetThreshold && charMinTargetThresholdVal) {
-      charMinTargetThreshold.value = cfg.minTargetThreshold ?? 2;
-      charMinTargetThresholdVal.innerText = `${cfg.minTargetThreshold ?? 2} 匹`;
+      charMinTargetThreshold.value = cfg.minTargetThreshold ?? 3;
+      charMinTargetThresholdVal.innerText = `${cfg.minTargetThreshold ?? 3} 匹`;
     }
 
     if (charSpeed && charSpeedVal) {
-      charSpeed.value = cfg.speedMultiplier ?? 1.0;
-      charSpeedVal.innerText = `${(cfg.speedMultiplier ?? 1.0).toFixed(1)} x`;
+      charSpeed.value = cfg.speedMultiplier ?? 1.5;
+      charSpeedVal.innerText = `${(cfg.speedMultiplier ?? 1.5).toFixed(1)} x`;
       speedPresetButtons.forEach(btn => {
         const spd = parseFloat(btn.dataset.speed);
-        btn.classList.toggle('active', Math.abs(spd - (cfg.speedMultiplier ?? 1.0)) < 0.05);
+        btn.classList.toggle('active', Math.abs(spd - (cfg.speedMultiplier ?? 1.5)) < 0.05);
       });
     }
 
@@ -1641,8 +1641,8 @@ window.addEventListener('DOMContentLoaded', () => {
     }
 
     if (charRandomTurnRate && charRandomTurnRateVal) {
-      charRandomTurnRate.value = cfg.randomTurnRate ?? 0.02;
-      charRandomTurnRateVal.innerText = `${Math.round((cfg.randomTurnRate ?? 0.02) * 100)}% 頻度`;
+      charRandomTurnRate.value = cfg.randomTurnRate ?? 0.045;
+      charRandomTurnRateVal.innerText = `${Math.round((cfg.randomTurnRate ?? 0.045) * 100)}% 頻度`;
     }
 
     const charCollisionRepulsion = document.getElementById('charCollisionRepulsion');
@@ -1839,8 +1839,8 @@ window.addEventListener('DOMContentLoaded', () => {
     }
 
     if (charDisturberScoreThreshold && charDisturberScoreThresholdVal) {
-      charDisturberScoreThreshold.value = cfg.scoreThreshold ?? 150;
-      charDisturberScoreThresholdVal.innerText = `${cfg.scoreThreshold ?? 150} pt`;
+      charDisturberScoreThreshold.value = cfg.scoreThreshold ?? 0;
+      charDisturberScoreThresholdVal.innerText = `${cfg.scoreThreshold ?? 0} pt`;
     }
 
     // 6. 背景演出サージトリガー (全キャラ対応)
@@ -4291,6 +4291,7 @@ window.addEventListener('DOMContentLoaded', () => {
       syncUIForActiveChar();
       syncSimCanvasCount();
       renderTitleTiers();
+  window.renderTitleTiers = renderTitleTiers;
       try { sound.init(); sound.playSuccess(2); } catch (err) { }
       alert('設定ファイルを正常に読み込み、全モードに適用しました！');
     } catch (err) {
@@ -4748,7 +4749,7 @@ window.addEventListener('DOMContentLoaded', () => {
       const isSpawnCondEnabled = !!cfg.spawnCondition?.enabled;
       html += `
         <td class="${isLocked ? 'is-locked' : ''} ${isSpawnCondEnabled ? 'spawn-cond-prioritized' : ''}">
-          <input type="number" class="matrix-input-number matrix-field" data-char-id="${c.id}" data-field="scoreThreshold" min="0" max="2000" step="10" value="${cfg.scoreThreshold ?? 150}" ${isLocked ? 'disabled' : ''} style="${isSpawnCondEnabled ? 'opacity:0.65; border-color:#f59e0b;' : ''}" title="${isSpawnCondEnabled ? '※出現条件ONのため出現条件判定と連動します' : 'スコア到達後に海中に出現します'}">
+          <input type="number" class="matrix-input-number matrix-field" data-char-id="${c.id}" data-field="scoreThreshold" min="0" max="2000" step="10" value="${cfg.scoreThreshold ?? 0}" ${isLocked ? 'disabled' : ''} style="${isSpawnCondEnabled ? 'opacity:0.65; border-color:#f59e0b;' : ''}" title="${isSpawnCondEnabled ? '※出現条件ONのため出現条件判定と連動します' : 'スコア到達後に海中に出現します'}">
           ${isSpawnCondEnabled ? '<div style="font-size:10px; color:#f59e0b; margin-top:2px; font-weight:700;">⚡ 出現条件連動</div>' : ''}
         </td>
       `;
@@ -5924,6 +5925,7 @@ window.addEventListener('DOMContentLoaded', () => {
       scoreInput.addEventListener('change', () => {
         tier.minScore = Math.max(0, parseInt(scoreInput.value, 10) || 0);
         renderTitleTiers();
+  window.renderTitleTiers = renderTitleTiers;
       });
 
       nameInput.addEventListener('input', () => {
@@ -5934,6 +5936,7 @@ window.addEventListener('DOMContentLoaded', () => {
         if (currentConfig.playerTitles.length > 1) {
           currentConfig.playerTitles.splice(index, 1);
           renderTitleTiers();
+  window.renderTitleTiers = renderTitleTiers;
         }
       });
 
@@ -5976,6 +5979,7 @@ window.addEventListener('DOMContentLoaded', () => {
   });
 
   renderTitleTiers();
+  window.renderTitleTiers = renderTitleTiers;
 
   // ===== X結果シェア文言エディタ (多言語対応 ＆ 保存) =====
   const adminXShareTemplate = document.getElementById('adminXShareTemplate');
@@ -6040,6 +6044,7 @@ window.addEventListener('DOMContentLoaded', () => {
       currentXShareLang = btn.dataset.lang;
       xShareLangPills.forEach(b => b.classList.toggle('active', b === btn));
       updateXShareUI();
+  window.updateXShareUI = updateXShareUI;
     });
   });
 
@@ -6099,6 +6104,7 @@ window.addEventListener('DOMContentLoaded', () => {
   });
 
   updateXShareUI();
+  window.updateXShareUI = updateXShareUI;
 
   // ===== BGM & 音量マネージャー =====
   const adminBgmVol = document.getElementById('adminBgmVol');
@@ -6340,6 +6346,7 @@ window.addEventListener('DOMContentLoaded', () => {
     });
 
     renderPlaylistItems();
+    window.renderPlaylistItems = renderPlaylistItems;
   }
 
   // ===== シミュレーター内テスト水槽キャンバス (本物モデル描画 ＆ インタラクティブタップ対応) =====
@@ -7407,52 +7414,9 @@ window.addEventListener('DOMContentLoaded', () => {
       saveBgmBannerConfig(true);
     });
 
-    // 音量スライダー初期化
-    if (adminBgmVol) {
-      adminBgmVol.value = sound.bgmVolume;
-      if (adminBgmVolVal) adminBgmVolVal.innerText = `${Math.round(sound.bgmVolume * 100)} %`;
-      adminBgmVol.addEventListener('input', (e) => {
-        const v = parseFloat(e.target.value) || 0;
-        sound.setBgmVolume(v);
-        if (adminBgmVolVal) adminBgmVolVal.innerText = `${Math.round(v * 100)} %`;
-      });
-    }
-    if (adminMasterVol) {
-      adminMasterVol.value = sound.masterVolume;
-      if (adminMasterVolVal) adminMasterVolVal.innerText = `${Math.round(sound.masterVolume * 100)} %`;
-      adminMasterVol.addEventListener('input', (e) => {
-        const v = parseFloat(e.target.value) || 0;
-        sound.setMasterVolume(v);
-        if (adminMasterVolVal) adminMasterVolVal.innerText = `${Math.round(v * 100)} %`;
-      });
-    }
-    if (adminSeVol) {
-      adminSeVol.value = sound.seVolume;
-      if (adminSeVolVal) adminSeVolVal.innerText = `${Math.round(sound.seVolume * 100)} %`;
-      adminSeVol.addEventListener('input', (e) => {
-        const v = parseFloat(e.target.value) || 0;
-        sound.setSeVolume(v);
-        if (adminSeVolVal) adminSeVolVal.innerText = `${Math.round(v * 100)} %`;
-      });
-    }
-
-    if (adminBgmPlayToggleBtn) {
-      adminBgmPlayToggleBtn.addEventListener('click', () => {
-        try {
-          sound.init();
-          sound.toggleBgm();
-          adminBgmPlayToggleBtn.innerText = sound.isBgmPlaying ? '⏸' : '▶';
-          if (adminBgmTrackBadge) {
-            const track = sound.getCurrentTrack();
-            adminBgmTrackBadge.innerText = `BGM: ${track ? track.title : '再生停止中'}`;
-          }
-        } catch (e) {
-          console.warn(e);
-        }
-      });
-    }
-
+    // 音量スライダーと再生ボタンのイベントリスナーは上部のBGM & 音量マネージャーで一元登録済み（二重登録防止）
     syncBgmBannerUI();
+    window.syncBgmBannerUI = syncBgmBannerUI;
   }
 
   try {
@@ -10630,6 +10594,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     window.renderAmbientManager = renderAmbientManager;
     renderAmbientManager();
+    window.renderAmbientManager = renderAmbientManager;
   }
 
   // ===== 🚀 簡易ビルドモード (Easy Game Generator) ウィザード ロジック =====
@@ -10923,36 +10888,37 @@ window.addEventListener('DOMContentLoaded', () => {
         cfg.buckets[1].name = builderState.nameB;
       }
 
-      // 4. キャラクター構成・役割
+      // 4. キャラクター構成・役割 (本体仕様の role / pointValue / FISH_TYPES に統一)
       // kareiをターゲットA、hirameをターゲットBに割り当て
       if (!cfg.characters) cfg.characters = {};
       if (cfg.characters.karei) {
         cfg.characters.karei.name = builderState.nameA;
-        cfg.characters.karei.targetBucketId = 'bucketA';
-        cfg.characters.karei.points = 10;
+        cfg.characters.karei.role = 'bucketA';
+        cfg.characters.karei.pointValue = 10;
         cfg.characters.karei.weight = 100;
       }
       if (cfg.characters.hirame) {
         cfg.characters.hirame.name = builderState.nameB;
-        cfg.characters.hirame.targetBucketId = 'bucketB';
-        cfg.characters.hirame.points = 10;
+        cfg.characters.hirame.role = 'bucketB';
+        cfg.characters.hirame.pointValue = 10;
         cfg.characters.hirame.weight = 100;
       }
 
-      // お邪魔キャラの有効/無効
-      const disturbers = ['octopus', 'squid', 'ray', 'sole'];
+      // お邪魔キャラの有効/無効 (FISH_TYPES準拠: octopus, squid, stingray, shitabirame)
+      const disturbers = [FISH_TYPES.OCTOPUS, FISH_TYPES.SQUID, FISH_TYPES.STINGRAY, FISH_TYPES.SHITABIRAME];
       disturbers.forEach((dId, idx) => {
         if (cfg.characters[dId]) {
-          cfg.characters[dId].targetBucketId = 'disturber';
+          cfg.characters[dId].role = 'disturber';
           cfg.characters[dId].weight = (idx < builderState.disturberCount) ? 50 : 0;
-          cfg.characters[dId].points = -5;
+          cfg.characters[dId].pointValue = -5;
         }
       });
 
-      // スペシャルキャラ
-      if (cfg.characters.pig_fortune) {
-        cfg.characters.pig_fortune.weight = builderState.hasSpecial ? 15 : 0;
-        cfg.characters.pig_fortune.points = 100;
+      // スペシャルキャラ (ぶーちゃん: boo_chan)
+      if (cfg.characters[FISH_TYPES.BOO_CHAN]) {
+        cfg.characters[FISH_TYPES.BOO_CHAN].role = 'target';
+        cfg.characters[FISH_TYPES.BOO_CHAN].weight = builderState.hasSpecial ? 15 : 0;
+        cfg.characters[FISH_TYPES.BOO_CHAN].pointValue = 100;
       }
 
       // 5. 制限時間
@@ -11355,34 +11321,45 @@ window.addEventListener('DOMContentLoaded', () => {
               if (data.silhouetteConfig) currentConfig.silhouetteConfig = data.silhouetteConfig;
               if (data.chaosFeverConfig) currentConfig.chaosFeverConfig = data.chaosFeverConfig;
               if (data.buckets) currentConfig.buckets = data.buckets;
-              initStartSettingsUI();
-              initBaitSettingsUI();
-              loadCharConfig(activeCharId);
-              syncSimCanvasCount();
+              if (typeof syncUIForActiveChar === 'function') syncUIForActiveChar();
+              if (typeof syncTimeLimitUI === 'function') syncTimeLimitUI();
+              if (typeof syncMaxFishUI === 'function') syncMaxFishUI();
+              if (typeof syncFeverMaxFishUI === 'function') syncFeverMaxFishUI();
+              if (typeof syncSimCanvasCount === 'function') syncSimCanvasCount();
               break;
             case 'bgm':
               if (data.bgmConfig) currentConfig.bgmConfig = data.bgmConfig;
               if (data.bgmBannerConfig) currentConfig.bgmBannerConfig = data.bgmBannerConfig;
-              if (data.bgmVolume !== undefined) currentConfig.bgmVolume = data.bgmVolume;
-              if (data.seVolume !== undefined) currentConfig.seVolume = data.seVolume;
-              if (data.masterVolume !== undefined) currentConfig.masterVolume = data.masterVolume;
+              if (data.bgmVolume !== undefined) {
+                currentConfig.bgmVolume = data.bgmVolume;
+                try { sound.setBgmVolume(data.bgmVolume); } catch (e) { }
+              }
+              if (data.seVolume !== undefined) {
+                currentConfig.seVolume = data.seVolume;
+                try { sound.setSeVolume(data.seVolume); } catch (e) { }
+              }
+              if (data.masterVolume !== undefined) {
+                currentConfig.masterVolume = data.masterVolume;
+                try { sound.setMasterVolume(data.masterVolume); } catch (e) { }
+              }
               if (Array.isArray(data.bgmPlaylist) && data.bgmPlaylist.length > 0) {
                 sound.setPlaylist(data.bgmPlaylist);
                 localStorage.setItem('hirame_bgm_playlist', JSON.stringify(data.bgmPlaylist));
               }
-              if (typeof renderAdminBgmList === 'function') renderAdminBgmList();
+              if (typeof window.renderPlaylistItems === 'function') window.renderPlaylistItems();
+              if (typeof window.syncBgmBannerUI === 'function') window.syncBgmBannerUI();
               break;
             case 'titles':
               if (Array.isArray(data.playerTitles)) {
                 currentConfig.playerTitles = data.playerTitles;
               }
-              if (typeof renderTitlesList === 'function') renderTitlesList();
+              if (typeof window.renderTitleTiers === 'function') window.renderTitleTiers();
               break;
             case 'xshare':
               if (data.xShareTemplate) currentConfig.xShareTemplate = data.xShareTemplate;
               if (data.xShareTemplates) currentConfig.xShareTemplates = data.xShareTemplates;
               if (data.xShareUrl !== undefined) currentConfig.xShareUrl = data.xShareUrl;
-              if (typeof updateXSharePreview === 'function') updateXSharePreview();
+              if (typeof window.updateXShareUI === 'function') window.updateXShareUI();
               break;
             case 'titleMode':
               if (data.titleScreen) currentConfig.titleScreen = data.titleScreen;
@@ -11396,19 +11373,19 @@ window.addEventListener('DOMContentLoaded', () => {
               if (Array.isArray(data.blockedUsers)) {
                 localStorage.setItem('hirame_blocked_users', JSON.stringify(data.blockedUsers));
               }
-              if (typeof renderAdminRankingTable === 'function') renderAdminRankingTable();
+              if (typeof window.renderRankingManager === 'function') window.renderRankingManager();
               break;
             case 'lore':
               if (Array.isArray(data.characterLore)) {
                 currentConfig.characterLore = normalizeCharacterLore(data.characterLore);
               }
-              if (typeof renderLoreTable === 'function') renderLoreTable();
+              if (typeof window.renderLoreManager === 'function') window.renderLoreManager();
               break;
             case 'ambient':
               if (data.ambientConfig) {
                 currentConfig.ambientConfig = data.ambientConfig;
               }
-              if (typeof renderAmbientPresetsTable === 'function') renderAmbientPresetsTable();
+              if (typeof window.renderAmbientManager === 'function') window.renderAmbientManager();
               break;
           }
 
