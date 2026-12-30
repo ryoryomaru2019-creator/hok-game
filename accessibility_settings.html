@@ -1,0 +1,2316 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ゲーム設定 & 視覚アクセシビリティ (色覚サポート)</title>
+
+  <!-- アイコン・PWA・ホーム画面追加設定 (PC / Android / iOS) -->
+  <link rel="icon" type="image/png" sizes="32x32" href="./assets/favicon-32-BDG0PTKv.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192-BnAuB-do.png">
+  <link rel="apple-touch-icon" href="./assets/apple-touch-icon-C0_yJU97.png">
+  <link rel="apple-touch-icon" sizes="152x152" href="./assets/apple-touch-icon-152-2SZHrUYQ.png">
+  <link rel="apple-touch-icon" sizes="167x167" href="./assets/apple-touch-icon-167-Clgn5IaD.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon-C0_yJU97.png">
+  <link rel="manifest" href="./assets/manifest-CeZRu8XA.json">
+  <meta name="theme-color" content="#0ea5e9">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="HoK！色覚設定">
+  <style>
+    /* ────────────────────────────────────────────────────────
+       1. 基本スタイル & CSSカスタムプロパティ (デザイントークン)
+       ──────────────────────────────────────────────────────── */
+    :root {
+      --bg-dark: #0f172a;
+      --bg-card: rgba(30, 41, 59, 0.75);
+      --bg-card-border: rgba(56, 189, 248, 0.25);
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0284c7;
+
+      /* セマンティックカラー (色覚サポート設定により動的に更新されます) */
+      --color-hp-high: #22c55e;
+      --color-hp-mid: #eab308;
+      --color-hp-low: #ef4444;
+
+      --color-ally: #38bdf8;
+      --color-enemy: #ef4444;
+
+      --color-rarity-common: #94a3b8;
+      --color-rarity-rare: #3b82f6;
+      --color-rarity-epic: #a855f7;
+      --color-rarity-legend: #f59e0b;
+
+      --color-warning-bg: #dc2626;
+      --color-warning-border: #fca5a5;
+
+      --color-btn-normal: #0284c7;
+      --color-btn-hover: #0369a1;
+      --color-btn-active: #10b981;
+      --color-btn-disabled: #475569;
+
+      /* パターン表示の強度 (0.0〜1.0) */
+      --pattern-opacity: 0;
+      --border-accent-width: 1px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "Hiragino Kaku Gothic ProN", "BIZ UDPGothic", Meiryo, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      padding: 24px 16px 220px; /* 下部固定バーに被らないよう十分な下部パディングを確保 */
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background-image: radial-gradient(circle at 50% 10%, rgba(56, 189, 248, 0.12) 0%, transparent 60%);
+    }
+
+    .container {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    /* ヘッダー */
+    header {
+      text-align: center;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    h1 {
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      color: #38bdf8;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    .header-desc {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-top: 6px;
+      line-height: 1.5;
+    }
+
+    /* カードコンテナ */
+    .glass-card {
+      background: var(--bg-card);
+      border: 1px solid var(--bg-card-border);
+      border-radius: 16px;
+      padding: 20px 24px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    .section-title {
+      font-size: 17px;
+      font-weight: 700;
+      color: #e0f2fe;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      padding-bottom: 8px;
+    }
+
+    /* ────────────────────────────────────────────────────────
+       2. 設定UIコントロール
+       ──────────────────────────────────────────────────────── */
+    .settings-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .setting-item {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .setting-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .setting-label {
+      font-size: 14px;
+      font-weight: 700;
+      color: #f1f5f9;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .setting-hint {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .val-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      background: rgba(56, 189, 248, 0.15);
+      border: 1px solid #38bdf8;
+      border-radius: 9999px;
+      color: #38bdf8;
+      font-size: 12px;
+      font-weight: 800;
+      min-width: 44px;
+      text-align: center;
+    }
+
+    /* ボタングループ (モード選択 & FPS選択) */
+    .button-group {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn-choice {
+      flex: 1 1 160px;
+      padding: 10px 14px;
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 10px;
+      color: #cbd5e1;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.2s ease;
+      text-align: center;
+    }
+
+    .btn-choice:hover {
+      background: rgba(56, 189, 248, 0.15);
+      border-color: #38bdf8;
+      color: #ffffff;
+    }
+
+    .btn-choice.active {
+      background: #0284c7;
+      border-color: #38bdf8;
+      color: #ffffff;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.4);
+      font-weight: 800;
+    }
+
+    /* スライダー */
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .custom-slider {
+      flex: 1;
+      -webkit-appearance: none;
+      appearance: none;
+      height: 8px;
+      border-radius: 4px;
+      background: #334155;
+      outline: none;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .custom-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #ffffff;
+      box-shadow: 0 0 8px rgba(0, 0, 0, 0.6);
+      cursor: pointer;
+      transition: transform 0.1s;
+    }
+
+    .custom-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+
+    .custom-slider:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    /* ────────────────────────────────────────────────────────
+       3. プレビュー領域 (色 + 模様 + アイコン + ラベルで識別)
+       ──────────────────────────────────────────────────────── */
+    .preview-container {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .preview-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+    }
+
+    .preview-block {
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .preview-block-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #94a3b8;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* 1. HPバー プレビュー */
+    .hp-bar-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .hp-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .hp-label-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .hp-track {
+      width: 100%;
+      height: 18px;
+      background: #1e293b;
+      border-radius: 6px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      position: relative;
+    }
+
+    .hp-fill {
+      height: 100%;
+      transition: width 0.3s ease, background-color 0.25s ease;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding-right: 6px;
+      font-size: 10px;
+      font-weight: 800;
+      color: #ffffff;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+      position: relative;
+    }
+
+    .hp-fill-high {
+      background-color: var(--color-hp-high);
+      width: 85%;
+    }
+
+    .hp-fill-mid {
+      background-color: var(--color-hp-mid);
+      width: 50%;
+    }
+
+    .hp-fill-low {
+      background-color: var(--color-hp-low);
+      width: 20%;
+    }
+
+    /* 危険HPのストライプ模様（視覚補助） */
+    .hp-fill-low::after {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: repeating-linear-gradient(
+        45deg,
+        rgba(0, 0, 0, calc(0.35 * var(--pattern-opacity))),
+        rgba(0, 0, 0, calc(0.35 * var(--pattern-opacity))) 6px,
+        transparent 6px,
+        transparent 12px
+      );
+    }
+
+    /* 2. 味方と敵の識別 プレビュー */
+    .unit-cards-row {
+      display: flex;
+      gap: 12px;
+    }
+
+    .unit-card {
+      flex: 1;
+      padding: 10px;
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.25s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .unit-ally {
+      background: rgba(14, 165, 233, 0.15);
+      border: 2px solid var(--color-ally);
+    }
+
+    .unit-enemy {
+      background: rgba(239, 68, 68, 0.15);
+      border: 2px dashed var(--color-enemy);
+    }
+
+    .unit-icon {
+      font-size: 24px;
+    }
+
+    .unit-tag {
+      font-size: 11px;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .unit-ally .unit-tag {
+      background: var(--color-ally);
+      color: #0f172a;
+    }
+
+    .unit-enemy .unit-tag {
+      background: var(--color-enemy);
+      color: #ffffff;
+    }
+
+    /* 3. レアリティ色 プレビュー */
+    .rarity-chips-wrap {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .rarity-chip {
+      padding: 8px 10px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 700;
+      border-width: 2px;
+      border-style: solid;
+      background: rgba(15, 23, 42, 0.7);
+      transition: all 0.25s ease;
+    }
+
+    .rarity-common {
+      border-color: var(--color-rarity-common);
+      color: var(--color-rarity-common);
+    }
+
+    .rarity-rare {
+      border-color: var(--color-rarity-rare);
+      color: var(--color-rarity-rare);
+    }
+
+    .rarity-epic {
+      border-color: var(--color-rarity-epic);
+      color: var(--color-rarity-epic);
+      border-style: double;
+      border-width: 3px;
+    }
+
+    .rarity-legend {
+      border-color: var(--color-rarity-legend);
+      color: var(--color-rarity-legend);
+      background: rgba(245, 158, 11, 0.12);
+      box-shadow: 0 0 10px rgba(245, 158, 11, 0.25);
+    }
+
+    /* 4. 警告表示色 プレビュー */
+    .warning-banner {
+      background: var(--color-warning-bg);
+      border: 2px solid var(--color-warning-border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 12px;
+      transition: all 0.25s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .warning-banner::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: repeating-linear-gradient(
+        -45deg,
+        rgba(0, 0, 0, calc(0.3 * var(--pattern-opacity))),
+        rgba(0, 0, 0, calc(0.3 * var(--pattern-opacity))) 8px,
+        transparent 8px,
+        transparent 16px
+      );
+      pointer-events: none;
+    }
+
+    .warning-icon {
+      font-size: 20px;
+      z-index: 1;
+    }
+
+    .warning-text {
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .warning-title {
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+    }
+
+    .warning-sub {
+      font-size: 11px;
+      opacity: 0.9;
+    }
+
+    /* 5. ボタン状態色 プレビュー */
+    .buttons-preview-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .state-btn {
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: default;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid transparent;
+      transition: all 0.25s ease;
+    }
+
+    .state-btn-normal {
+      background: var(--color-btn-normal);
+      color: #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+    }
+
+    .state-btn-hover {
+      background: var(--color-btn-hover);
+      color: #ffffff;
+      border-color: #ffffff;
+      transform: translateY(-2px);
+      box-shadow: 0 4px 10px rgba(56, 189, 248, 0.4);
+    }
+
+    .state-btn-active {
+      background: var(--color-btn-active);
+      color: #0f172a;
+      box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.4);
+      border-color: #ffffff;
+    }
+
+    .state-btn-disabled {
+      background: var(--color-btn-disabled);
+      color: #94a3b8;
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    /* ────────────────────────────────────────────────────────
+       4. DOM変更一覧テーブル
+       ──────────────────────────────────────────────────────── */
+    .dom-table-wrap {
+      overflow-x: auto;
+      margin-top: 10px;
+    }
+
+    .dom-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      text-align: left;
+    }
+
+    .dom-table th {
+      background: #1e293b;
+      color: #38bdf8;
+      padding: 8px 12px;
+      border-bottom: 2px solid #334155;
+      white-space: nowrap;
+    }
+
+    .dom-table td {
+      padding: 8px 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      color: #cbd5e1;
+    }
+
+    .dom-table tr:hover {
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .badge-code {
+      font-family: monospace;
+      padding: 2px 6px;
+      background: rgba(0, 0, 0, 0.4);
+      border-radius: 4px;
+      color: #facc15;
+      font-size: 11px;
+    }
+
+    /* ────────────────────────────────────────────────────────
+       5. 操作アクションバー (常時最前面固定バー & モード即時切替)
+       ──────────────────────────────────────────────────────── */
+    .action-bar-wrapper {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 9999;
+      display: flex;
+      justify-content: center;
+      padding: 0 12px 12px;
+      pointer-events: none;
+    }
+
+    .action-bar-card {
+      pointer-events: auto;
+      width: 100%;
+      max-width: 960px;
+      background: rgba(15, 23, 42, 0.96);
+      border: 1.5px solid rgba(56, 189, 248, 0.5);
+      border-radius: 16px;
+      box-shadow: 0 -6px 25px rgba(0, 0, 0, 0.7), 0 0 25px rgba(56, 189, 248, 0.25);
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+    }
+
+    /* 下部バー上段: 視覚サポートモード横並び4ボタン */
+    .fixed-mode-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(30, 41, 59, 0.7);
+      padding: 6px 10px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .fixed-mode-title {
+      font-size: 12px;
+      font-weight: 800;
+      color: #38bdf8;
+      white-space: nowrap;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .fixed-mode-buttons {
+      display: flex;
+      gap: 6px;
+      flex: 1;
+      width: 100%;
+    }
+
+    .btn-quick-mode {
+      flex: 1;
+      min-width: 0;
+      padding: 8px 6px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1.5px solid rgba(255, 255, 255, 0.15);
+      background: rgba(15, 23, 42, 0.85);
+      color: #cbd5e1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    .btn-quick-mode:hover {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: #38bdf8;
+      color: #ffffff;
+    }
+
+    .btn-quick-mode.active {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      border-color: #38bdf8;
+      color: #ffffff;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.5);
+      font-weight: 800;
+    }
+
+    .mode-circle {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .circle-off { background: #94a3b8; }
+    .circle-prot { background: #f43f5e; box-shadow: 0 0 5px #f43f5e; }
+    .circle-deut { background: #22c55e; box-shadow: 0 0 5px #22c55e; }
+    .circle-trit { background: #3b82f6; box-shadow: 0 0 5px #3b82f6; }
+
+    /* 下部バー下段: 設定保存・ホーム・デフォルト */
+    .action-bar-grid {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+    }
+
+    .main-action-btn {
+      flex: 1;
+      min-width: 0;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      border: 1px solid transparent;
+      user-select: none;
+      white-space: nowrap;
+    }
+
+    .main-action-btn:hover {
+      transform: translateY(-2px);
+    }
+
+    .main-action-btn:active {
+      transform: translateY(1px);
+    }
+
+    /* 魚図鑑ナビゲーションボタン */
+    .fish-nav-btn {
+      background: rgba(56, 189, 248, 0.2);
+      border: 1px solid #38bdf8;
+      color: #38bdf8;
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 11px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .fish-nav-btn:hover {
+      background: #38bdf8;
+      color: #0f172a;
+    }
+
+    /* ◯◯出現！文字色パレットチップ */
+    .spawn-color-chips {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 6px;
+    }
+
+    .spawn-chip {
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 2px solid transparent;
+      background: rgba(15, 23, 42, 0.8);
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+      color: #cbd5e1;
+    }
+
+    .spawn-chip:hover {
+      transform: translateY(-1px);
+      border-color: rgba(255, 255, 255, 0.4);
+    }
+
+    .spawn-chip.active {
+      border-color: #ffffff;
+      box-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+      font-weight: 800;
+    }
+
+    /* ◯◯出現！プレビューアニメーション表示バナー */
+    .spawn-preview-banner {
+      margin-top: 10px;
+      padding: 14px 18px;
+      border-radius: 10px;
+      background: radial-gradient(circle at center, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.95));
+      border: 1.5px solid rgba(255, 255, 255, 0.2);
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+      box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.5);
+    }
+
+    .spawn-preview-text {
+      font-size: 20px;
+      font-weight: 900;
+      letter-spacing: 0.1em;
+      text-shadow: 0 0 15px currentColor, 0 2px 4px rgba(0, 0, 0, 0.9);
+      display: inline-block;
+      animation: spawnPulse 2s infinite ease-in-out;
+    }
+
+    @keyframes spawnPulse {
+      0%, 100% { transform: scale(1); filter: brightness(1); }
+      50% { transform: scale(1.06); filter: brightness(1.25); }
+    }
+
+    /* 設定保存ボタン (エメラルドグリーン) */
+    .btn-save {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #ffffff;
+      box-shadow: 0 4px 15px rgba(16, 185, 129, 0.4);
+      border-color: #34d399;
+    }
+
+    .btn-save:hover {
+      box-shadow: 0 6px 20px rgba(16, 185, 129, 0.6);
+      filter: brightness(1.1);
+    }
+
+    /* ホーム画面に戻るボタン (スカイブルー) */
+    .btn-home {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      color: #ffffff;
+      box-shadow: 0 4px 15px rgba(2, 132, 199, 0.4);
+      border-color: #38bdf8;
+    }
+
+    .btn-home:hover {
+      box-shadow: 0 6px 20px rgba(2, 132, 199, 0.6);
+      filter: brightness(1.1);
+    }
+
+    /* デフォルトに戻すボタン (落ち着いたグレー) */
+    .btn-reset {
+      background: rgba(255, 255, 255, 0.08);
+      color: #cbd5e1;
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+
+    .btn-reset:hover {
+      background: rgba(239, 68, 68, 0.2);
+      border-color: #ef4444;
+      color: #fca5a5;
+    }
+
+    /* 保存完了トースト通知 */
+    .save-toast {
+      margin-top: 10px;
+      padding: 8px 16px;
+      border-radius: 8px;
+      background: rgba(16, 185, 129, 0.2);
+      border: 1px solid #10b981;
+      color: #6ee7b7;
+      font-size: 13px;
+      font-weight: 700;
+      text-align: center;
+      transition: all 0.3s ease;
+      opacity: 1;
+    }
+
+    .save-toast.hidden {
+      display: none;
+      opacity: 0;
+    }
+
+    /* レスポンシブ対応 */
+    @media (max-width: 640px) {
+      .button-group {
+        flex-direction: column;
+      }
+      .btn-choice {
+        width: 100%;
+      }
+      .preview-grid {
+        grid-template-columns: 1fr;
+      }
+      .fixed-mode-row {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+      }
+      .btn-quick-mode {
+        font-size: 11px;
+        padding: 6px 4px;
+      }
+      .main-action-btn {
+        padding: 8px 10px;
+        font-size: 12px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <!-- ヘッダー -->
+    <header>
+      <h1><span>⚙️</span> ゲーム設定 & 視覚アクセシビリティ</h1>
+      <p class="header-desc">
+        色覚の多様性に配慮し、すべての方が快適にプレイできる視覚補助機能を提供します。<br>
+        色だけでなく、<strong>枠線の形状・アイコン・模様・テキストラベル</strong>を組み合わせた「色だけに依存しないUI」を実現しています。
+      </p>
+    </header>
+
+    <!-- 1. ゲーム基本設定 (FPS設定) -->
+    <section class="glass-card">
+      <div class="section-title">
+        <span>🎮</span> ゲーム動作設定
+      </div>
+      <div class="settings-grid">
+        <div class="setting-item">
+          <div class="setting-label-row">
+            <span class="setting-label">🎞️ フレームレート (FPS設定)</span>
+            <span id="currentFpsBadge" class="val-badge">60 FPS</span>
+          </div>
+          <p class="setting-hint">ゲームの描画フレームレートを選択します。標準は60FPSです。端末の発熱やバッテリー消費を抑えたい場合は30FPSを選択してください。</p>
+          <div class="button-group" id="fpsButtonGroup">
+            <button type="button" class="btn-choice" data-fps="30">
+              <span>🔋 30 FPS</span>
+              <small style="opacity:0.7;">(省電力・安定動作)</small>
+            </button>
+            <button type="button" class="btn-choice active" data-fps="60">
+              <span>⚡ 60 FPS</span>
+              <small style="opacity:0.7;">(標準・なめらか表示)</small>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 色覚サポート設定セクション -->
+    <section class="glass-card">
+      <div class="section-title">
+        <span>👁️</span> 色覚サポート (アクセシビリティ)
+      </div>
+
+      <div class="settings-grid">
+        <!-- モード選択 -->
+        <div class="setting-item">
+          <div class="setting-label-row">
+            <span class="setting-label">🎨 視覚サポートモード</span>
+            <span id="currentModeBadge" class="val-badge">オフ</span>
+          </div>
+          <p class="setting-hint">ご自身の見え方や環境に合わせて、区別しやすい配色とシンボル補助を選択してください。</p>
+          <div class="button-group" id="modeButtonGroup">
+            <button type="button" class="btn-choice active" data-mode="off">
+              <span>⚪ オフ</span>
+              <small style="opacity:0.7;">(通常配色)</small>
+            </button>
+            <button type="button" class="btn-choice" data-mode="protanopia">
+              <span>🔴 赤系と緑系の区別補助</span>
+              <small style="opacity:0.7;">(1型色覚サポート)</small>
+            </button>
+            <button type="button" class="btn-choice" data-mode="deuteranopia">
+              <span>🟢 緑系と赤系の区別補助</span>
+              <small style="opacity:0.7;">(2型色覚サポート)</small>
+            </button>
+            <button type="button" class="btn-choice" data-mode="tritanopia">
+              <span>🔵 青系と黄系の区別補助</span>
+              <small style="opacity:0.7;">(3型色覚サポート)</small>
+            </button>
+          </div>
+        </div>
+
+        <!-- 補助強度スライダー -->
+        <div class="setting-item">
+          <div class="setting-label-row">
+            <span class="setting-label">🎚️ 補助強度</span>
+            <span id="intensityValBadge" class="val-badge">100%</span>
+          </div>
+          <p class="setting-hint">色相シフトの度合いや、模様・パターンの視認コントラストの強弱を調整します。</p>
+          <div class="slider-row">
+            <input type="range" id="intensitySlider" class="custom-slider" min="0" max="100" step="5" value="100">
+            <button type="button" id="btnResetIntensity" class="btn-choice" style="flex:0 0 100px; padding:6px 12px; font-size:12px;">🔄 100%</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. リアルタイム・プレビュー領域 -->
+    <section class="glass-card">
+      <div class="section-title">
+        <span>🔍</span> 設定プレビュー (即時反映)
+      </div>
+
+      <div class="preview-container">
+        <div class="preview-grid">
+          <!-- ① TIMEゲージ & HUD (HoK！ 準拠) -->
+          <div class="preview-block" id="previewHpBlock">
+            <div class="preview-block-title">
+              <span>⏱️ TIMEゲージ & ゲームHUD (HoK！実機表示)</span>
+              <span style="font-size:11px; color:#38bdf8;">残量＋文字ラベル＋模様</span>
+            </div>
+            <div class="hp-bar-wrap">
+              <div class="hp-item">
+                <div class="hp-label-row">
+                  <span id="hpHighLabel">🛡️ 通常タイム (残り 60秒)</span>
+                  <span>SCORE: 1,250 pt</span>
+                </div>
+                <div class="hp-track">
+                  <div class="hp-fill hp-fill-high" id="hpFillHigh">60s (余裕)</div>
+                </div>
+              </div>
+              <div class="hp-item">
+                <div class="hp-label-row">
+                  <span id="hpMidLabel">⚠️ 注意タイム (残り 20秒)</span>
+                  <span style="color:#facc15; font-weight:800;">🔥 12 COMBO!</span>
+                </div>
+                <div class="hp-track">
+                  <div class="hp-fill hp-fill-mid" id="hpFillMid">20s (警戒)</div>
+                </div>
+              </div>
+              <div class="hp-item">
+                <div class="hp-label-row">
+                  <span id="hpLowLabel" style="color:var(--color-hp-low);">⚡ ラストスパート！ (残り 5秒)</span>
+                  <span style="color:var(--color-hp-low); font-weight:800;">TIME UP間近</span>
+                </div>
+                <div class="hp-track">
+                  <div class="hp-fill hp-fill-low" id="hpFillLow">5s (緊急)</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ② 味方と敵の識別色 & ターゲット切り替え -->
+          <div class="preview-block" id="previewUnitBlock">
+            <div class="preview-block-title">
+              <span>👥 味方と敵の識別 (ターゲット)</span>
+              <span style="font-size:11px; color:#38bdf8;">二重枠・点線＋実機モデル</span>
+            </div>
+            <div class="unit-cards-row">
+              <!-- 味方魚カード (◀ ▶ でカレイ ⇄ ヒラメ切り替え) -->
+              <div class="unit-card unit-ally" id="unitAllyCard" style="padding: 10px 8px;">
+                <div style="display:flex; align-items:center; justify-content:space-between; width:100%; margin-bottom:4px;">
+                  <button type="button" class="fish-nav-btn" id="btnPrevFish" title="前の魚を見る">◀</button>
+                  <span style="font-size:11px; font-weight:800; color:#38bdf8;" id="fishCatalogTitle">ターゲット [1/2]</span>
+                  <button type="button" class="fish-nav-btn" id="btnNextFish" title="次の魚を見る">▶</button>
+                </div>
+                <canvas id="allyCharCanvas" width="160" height="110" style="width: 100px; height: 68px; display:block; margin: 0 auto 4px;"></canvas>
+                <span id="allyFishName" style="font-weight:800; font-size:12px; color:#38bdf8; text-align:center;">カレイ (自軍・右向き)</span>
+                <span class="unit-tag" id="unitAllyTag" style="margin-top:4px;">🛡️ [味方・タップ正解]</span>
+              </div>
+              <!-- 敵タコカード (固定) -->
+              <div class="unit-card unit-enemy" id="unitEnemyCard" style="padding: 10px 8px;">
+                <div style="display:flex; align-items:center; justify-content:center; width:100%; margin-bottom:4px; height:21px;">
+                  <span style="font-size:11px; font-weight:800; color:#f87171;">邪魔キャラ (固定)</span>
+                </div>
+                <canvas id="enemyCharCanvas" width="160" height="110" style="width: 100px; height: 68px; display:block; margin: 0 auto 4px;"></canvas>
+                <span style="font-weight:800; font-size:12px; color:#ef4444; text-align:center;">タコ (邪魔キャラ・減点)</span>
+                <span class="unit-tag" id="unitEnemyTag" style="margin-top:4px;">⚔️ [敵・タップ回避]</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- ③ 「◯◯出現！」ポップアップ文字色設定＆プレビュー (HoK！専用) -->
+          <div class="preview-block" id="previewSpawnBlock">
+            <div class="preview-block-title">
+              <span>✨ 「◯◯出現！」文字演出色設定</span>
+              <span style="font-size:11px; color:#f472b6;">ゲーム実機に即時反映</span>
+            </div>
+            <p class="setting-hint" style="margin-bottom:6px;">キャラクター出現時のポップアップ文字色をお好みのカラーにカスタマイズできます。</p>
+            <div class="spawn-color-chips" id="spawnColorChips">
+              <button type="button" class="spawn-chip active" data-color="#f472b6" style="color:#f472b6;">
+                <span style="display:inline-block; width:12px; height:12px; border-radius:50%; background:#f472b6;"></span>
+                <span>ピンク</span>
+              </button>
+              <button type="button" class="spawn-chip" data-color="#fbbf24" style="color:#fbbf24;">
+                <span style="display:inline-block; width:12px; height:12px; border-radius:50%; background:#fbbf24;"></span>
+                <span>ゴールド</span>
+              </button>
+              <button type="button" class="spawn-chip" data-color="#38bdf8" style="color:#38bdf8;">
+                <span style="display:inline-block; width:12px; height:12px; border-radius:50%; background:#38bdf8;"></span>
+                <span>シアン</span>
+              </button>
+              <button type="button" class="spawn-chip" data-color="#ffffff" style="color:#ffffff;">
+                <span style="display:inline-block; width:12px; height:12px; border-radius:50%; background:#ffffff;"></span>
+                <span>ホワイト</span>
+              </button>
+              <button type="button" class="spawn-chip" data-color="#34d399" style="color:#34d399;">
+                <span style="display:inline-block; width:12px; height:12px; border-radius:50%; background:#34d399;"></span>
+                <span>ミント</span>
+              </button>
+              <button type="button" class="spawn-chip" data-color="#fb923c" style="color:#fb923c;">
+                <span style="display:inline-block; width:12px; height:12px; border-radius:50%; background:#fb923c;"></span>
+                <span>オレンジ</span>
+              </button>
+            </div>
+            <!-- 出現アニメーションプレビューバナー -->
+            <div class="spawn-preview-banner">
+              <span class="spawn-preview-text" id="spawnPreviewText" style="color:#f472b6;">✨ 黄金ヒラメ 出現！ ✨</span>
+            </div>
+          </div>
+
+          <!-- ④ 警告・アラート表示 (サメ接近・タコ乱入) -->
+          <div class="preview-block" id="previewWarningBlock">
+            <div class="preview-block-title">
+              <span>🚨 警告・邪魔キャラアラート表示</span>
+              <span style="font-size:11px; color:#38bdf8;">警告マーク＋ストライプ</span>
+            </div>
+            <div class="warning-banner" id="warningBanner">
+              <span class="warning-icon">⚠️</span>
+              <div class="warning-text">
+                <span class="warning-title" id="warningTitleText">邪魔キャラ接近 / WARNING</span>
+                <span class="warning-sub" id="warningSubText">タコが墨を吐いて視界を遮ろうとしています！回避してください</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- ⑤ ボタン状態色 (HoK！操作ボタン) -->
+          <div class="preview-block" style="grid-column: 1 / -1;" id="previewButtonBlock">
+            <div class="preview-block-title">
+              <span>🔘 ボタン状態色 (HoK！ 操作フィードバック)</span>
+              <span style="font-size:11px; color:#38bdf8;">立体押し込み＋アイコン＋枠線</span>
+            </div>
+            <div class="buttons-preview-row">
+              <button type="button" class="state-btn state-btn-normal" id="btnStateNormal">
+                <span>▶ ゲームスタート (通常)</span>
+              </button>
+              <button type="button" class="state-btn state-btn-hover" id="btnStateHover">
+                <span>✨ タップ待機 (ホバー浮上)</span>
+              </button>
+              <button type="button" class="state-btn state-btn-active" id="btnStateActive">
+                <span>✓ モード選択完了 (ON)</span>
+              </button>
+              <button type="button" class="state-btn state-btn-disabled" id="btnStateDisabled">
+                <span>✕ ロック中 (Disabled)</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 設定変更によるDOM変化一覧の説明 -->
+    <section class="glass-card">
+      <div class="section-title">
+        <span>📋</span> 設定とDOM要素の変化一覧
+      </div>
+      <p class="setting-hint" style="margin-bottom:12px;">本アクセシビリティ機能により、どのDOM要素がどのように変化するかの一覧です。</p>
+      <div class="dom-table-wrap">
+        <table class="dom-table">
+          <thead>
+            <tr>
+              <th>対象要素 / セレクタ</th>
+              <th>プレビュー項目</th>
+              <th>色の変化 (色相シフト・コントラスト)</th>
+              <th>色だけに依存しない非色情報の変化 (枠線・アイコン・模様・ラベル)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="badge-code">.hp-fill</span> (<span class="badge-code">#hpFillHigh/Mid/Low</span>)</td>
+              <td>TIMEゲージ</td>
+              <td>通常(緑系)・警戒(黄系)・緊急(赤系)の色相を各色覚特性に合わせて最適調整</td>
+              <td>残り5秒で斜線ストライプ模様をオーバーレイ表示＋秒数表示と「通常/警戒/緊急」文字ラベル</td>
+            </tr>
+            <tr>
+              <td><span class="badge-code">#unitAllyCard</span>, <span class="badge-code">#unitEnemyCard</span></td>
+              <td>味方と敵 (ターゲット)</td>
+              <td>味方色(青緑系)と敵色(橙/深マゼンタ系)の明度コントラストを最大化</td>
+              <td>味方は「二重実線＋🛡️[味方]」、敵は「点線破線＋⚔️[敵/邪魔]」で形状から瞬時に識別</td>
+            </tr>
+            <tr>
+              <td><span class="badge-code">.spawn-preview-text</span></td>
+              <td>◯◯出現！文字演出</td>
+              <td>ユーザーが指定したカラー（ピンク/金/シアン/白/ミント/橙）を適用</td>
+              <td>「✨」シンボルマーク＋脈動アニメーション＋高輝度テキストグロー光彩</td>
+            </tr>
+            <tr>
+              <td><span class="badge-code">#warningBanner</span></td>
+              <td>邪魔キャラ警告</td>
+              <td>赤色背景の明度・色相をシフト</td>
+              <td>警告アイコン⚠️、斜線ハザードストライプテクスチャ、白枠線の強調</td>
+            </tr>
+            <tr>
+              <td><span class="badge-code">.state-btn</span> (<span class="badge-code">#btnState*</span>)</td>
+              <td>操作ボタン</td>
+              <td>通常、ホバー、決定ON、無効のカラーパレットを切り替え</td>
+              <td>「✓」や「✕」の記号、浮上シャドウ、インセット（押し込み陰影）による立体的フィードバック</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 5. 常時最前面固定アクションバー (視覚モード横並び4ボタン ＋ 設定保存・ホーム・デフォルト) -->
+    <div class="action-bar-wrapper">
+      <section class="glass-card action-bar-card">
+        <!-- 上段: 視覚サポートモード横並び4ボタン (スクロール不要で常にワンタップ切り替え) -->
+        <div class="fixed-mode-row">
+          <span class="fixed-mode-title">🎨 視覚モード切替:</span>
+          <div class="fixed-mode-buttons">
+            <button type="button" class="btn-quick-mode active" data-mode="off">
+              <span class="mode-circle circle-off"></span>
+              <span>オフ (通常)</span>
+            </button>
+            <button type="button" class="btn-quick-mode" data-mode="protanopia">
+              <span class="mode-circle circle-prot"></span>
+              <span>赤系 (1型)</span>
+            </button>
+            <button type="button" class="btn-quick-mode" data-mode="deuteranopia">
+              <span class="mode-circle circle-deut"></span>
+              <span>緑系 (2型)</span>
+            </button>
+            <button type="button" class="btn-quick-mode" data-mode="tritanopia">
+              <span class="mode-circle circle-trit"></span>
+              <span>青系 (3型)</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 下段: アクションボタン (設定保存・ホーム画面・デフォルト) -->
+        <div class="action-bar-grid">
+          <button type="button" id="btnSaveSettings" class="main-action-btn btn-save" title="現在の設定をブラウザに保存します">
+            <span>💾</span> <span>設定保存</span>
+          </button>
+          <button type="button" id="btnGoHome" class="main-action-btn btn-home" title="ゲームタイトル・メイン画面に戻ります">
+            <span>🏠</span> <span>ホーム画面に戻る</span>
+          </button>
+          <button type="button" id="btnResetAll" class="main-action-btn btn-reset" title="すべての設定を初期値に戻します">
+            <span>🔄</span> <span>デフォルトに戻す</span>
+          </button>
+        </div>
+        <div id="saveToast" class="save-toast hidden">✅ 設定をブラウザに保存しました！</div>
+      </section>
+    </div>
+  </div>
+  </div>
+
+  <!-- ────────────────────────────────────────────────────────
+       5. JavaScriptロジック
+       ・設定状態管理 (State)
+       ・イベント処理 (Event Handling)
+       ・色変換・スタイル適用処理 (Color Transformation & CSS Variables)
+       ・ブラウザ保存・復元処理 (Storage Persistence)
+       ──────────────────────────────────────────────────────── -->
+  <script>
+    (function () {
+      'use strict';
+
+      // ─── 1. 設定項目状態管理 (State) ───
+      const STORAGE_KEY = 'game_accessibility_settings';
+
+      const state = {
+        fps: 60,                // 30 or 60
+        colorMode: 'off',       // 'off' | 'protanopia' | 'deuteranopia' | 'tritanopia'
+        intensity: 100,         // 0 〜 100
+        spawnAlertColor: '#f472b6' // ◯◯出現！文字色
+      };
+
+      // 魚図鑑インデックス (0: カレイ, 1: ヒラメ)
+      let fishCatalogIndex = 0;
+
+      // ─── 2. カラーパレット定義 (アクセシビリティ原則に基づく最適配色) ───
+      const PALETTES = {
+        // オフ (通常配色)
+        off: {
+          hpHigh: '#22c55e',      // 鮮やかな緑
+          hpMid: '#eab308',       // 鮮やかな黄
+          hpLow: '#ef4444',       // 鮮やかな赤
+          ally: '#38bdf8',        // スカイブルー
+          enemy: '#ef4444',       // レッド
+          rarityCommon: '#94a3b8',
+          rarityRare: '#3b82f6',
+          rarityEpic: '#a855f7',
+          rarityLegend: '#f59e0b',
+          warningBg: '#dc2626',
+          warningBorder: '#fca5a5',
+          btnNormal: '#0284c7',
+          btnHover: '#0369a1',
+          btnActive: '#10b981',
+          btnDisabled: '#475569'
+        },
+
+        // 赤系と緑系の区別補助 (1型 / Protanopia配慮: 赤の明度低下・緑混同を解消)
+        // 赤を鮮明なマゼンタ/ローズレッドに、緑をシアンブルー寄りの高明度ミントグリーンにシフト
+        protanopia: {
+          hpHigh: '#2dd4bf',      // 明るい青緑 (シアンミント)
+          hpMid: '#fbbf24',       // 温かみのある琥珀黄
+          hpLow: '#f43f5e',       // 高コントラストなマゼンタローズ
+          ally: '#06b6d4',        // シアンブルー
+          enemy: '#f43f5e',       // マゼンタローズ
+          rarityCommon: '#94a3b8',
+          rarityRare: '#0284c7',
+          rarityEpic: '#c084fc',  // 明るいラベンダー
+          rarityLegend: '#fbbf24',// 高輝度アンバー
+          warningBg: '#be123c',   // ディープローズ
+          warningBorder: '#fda4af',
+          btnNormal: '#0891b2',
+          btnHover: '#0e7490',
+          btnActive: '#2dd4bf',
+          btnDisabled: '#475569'
+        },
+
+        // 緑系と赤系の区別補助 (2型 / Deuteranopia配慮: 緑と赤の弁別を最大化)
+        // 赤を明るい朱色・オレンジに、緑を深いスカイブルー/セルリアンにシフト
+        deuteranopia: {
+          hpHigh: '#38bdf8',      // 明快なセルリアンブルー
+          hpMid: '#facc15',       // 明るいイエロー
+          hpLow: '#f97316',       // 鮮烈なオレンジ
+          ally: '#0284c7',        // スカイブルー
+          enemy: '#ea580c',       // ビビッドオレンジ
+          rarityCommon: '#94a3b8',
+          rarityRare: '#2563eb',
+          rarityEpic: '#d946ef',  // フクシアピンク
+          rarityLegend: '#facc15',// クッキリイエロー
+          warningBg: '#c2410c',   // バーントオレンジ
+          warningBorder: '#fdba74',
+          btnNormal: '#2563eb',
+          btnHover: '#1d4ed8',
+          btnActive: '#06b6d4',
+          btnDisabled: '#475569'
+        },
+
+        // 青系と黄系の区別補助 (3型 / Tritanopia配慮: 青と黄色の混同を解消)
+        // 黄色を白に近い高輝度クリーム/ライトコーラルに、青をターコイズ/ディープパープルにシフト
+        tritanopia: {
+          hpHigh: '#10b981',      // エメラルドグリーン
+          hpMid: '#f472b6',       // ライトピンク
+          hpLow: '#dc2626',       // ピュアレッド
+          ally: '#0d9488',        // ティールグリーン
+          enemy: '#e11d48',       // クリムゾン
+          rarityCommon: '#94a3b8',
+          rarityRare: '#0d9488',
+          rarityEpic: '#e11d48',
+          rarityLegend: '#f472b6',
+          warningBg: '#9f1239',   // ワインレッド
+          warningBorder: '#fecdd3',
+          btnNormal: '#0d9488',
+          btnHover: '#0f766e',
+          btnActive: '#10b981',
+          btnDisabled: '#475569'
+        }
+      };
+
+      // ─── 3. 色補間ユーティリティ (強度スライダー0〜100%の反映) ───
+      function hexToRgb(hex) {
+        const clean = hex.replace('#', '');
+        const bigint = parseInt(clean, 16);
+        return {
+          r: (bigint >> 16) & 255,
+          g: (bigint >> 8) & 255,
+          b: bigint & 255
+        };
+      }
+
+      function rgbToHex(r, g, b) {
+        return '#' + [r, g, b].map(x => {
+          const hex = Math.round(Math.max(0, Math.min(255, x))).toString(16);
+          return hex.length === 1 ? '0' + hex : hex;
+        }).join('');
+      }
+
+      function interpolateColor(color1, color2, factor) {
+        const c1 = hexToRgb(color1);
+        const c2 = hexToRgb(color2);
+        const r = c1.r + (c2.r - c1.r) * factor;
+        const g = c1.g + (c2.g - c1.g) * factor;
+        const b = c1.b + (c2.b - c1.b) * factor;
+        return rgbToHex(r, g, b);
+      }
+
+      // ─── 色覚補正マトリクス (Machado / Brettel 標準) ───
+      const COLOR_MATRICES = {
+        off: [
+          1, 0, 0, 0, 0,
+          0, 1, 0, 0, 0,
+          0, 0, 1, 0, 0,
+          0, 0, 0, 1, 0
+        ],
+        protanopia: [
+          0.56667, 0.43333, 0.00000, 0, 0,
+          0.55833, 0.44167, 0.00000, 0, 0,
+          0.00000, 0.24167, 0.75833, 0, 0,
+          0,       0,       0,       1, 0
+        ],
+        deuteranopia: [
+          0.62500, 0.37500, 0.00000, 0, 0,
+          0.70000, 0.30000, 0.00000, 0, 0,
+          0.00000, 0.30000, 0.70000, 0, 0,
+          0,       0,       0,       1, 0
+        ],
+        tritanopia: [
+          0.95000, 0.05000, 0.00000, 0, 0,
+          0.00000, 0.43333, 0.56667, 0, 0,
+          0.00000, 0.47500, 0.52500, 0, 0,
+          0,       0,       0,       1, 0
+        ]
+      };
+
+      function updateColorMatrixFilter() {
+        let svg = document.getElementById('accessibilitySvgFilterContainer');
+        if (!svg) {
+          svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          svg.id = 'accessibilitySvgFilterContainer';
+          svg.style.position = 'absolute';
+          svg.style.width = '0';
+          svg.style.height = '0';
+          svg.style.overflow = 'hidden';
+          svg.innerHTML = `
+            <defs>
+              <filter id="accessibilityColorFilter" color-interpolation-filters="sRGB">
+                <feColorMatrix id="accessibilityMatrixElement" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0" />
+              </filter>
+            </defs>
+          `;
+          document.body.appendChild(svg);
+        }
+
+        const matrixElem = document.getElementById('accessibilityMatrixElement');
+        if (!matrixElem) return;
+
+        if (state.colorMode === 'off' || state.intensity === 0) {
+          matrixElem.setAttribute('values', COLOR_MATRICES.off.join(' '));
+          document.querySelectorAll('.preview-grid, #previewUnitBlock').forEach(el => el.style.filter = 'none');
+          return;
+        }
+
+        const targetMat = COLOR_MATRICES[state.colorMode] || COLOR_MATRICES.off;
+        const identity = COLOR_MATRICES.off;
+        const factor = Math.max(0, Math.min(1, state.intensity / 100));
+
+        const interpolated = identity.map((v, idx) => {
+          return (v + (targetMat[idx] - v) * factor).toFixed(4);
+        });
+
+        matrixElem.setAttribute('values', interpolated.join(' '));
+        // プレビュー領域（背景・カード・魚Canvas）に色覚フィルターをリアルタイム適用
+        document.querySelectorAll('.preview-grid').forEach(el => {
+          el.style.filter = 'url(#accessibilityColorFilter)';
+        });
+      }
+
+      // ─── 魚・敵モデル描画 (実機プリセット完全準拠) ───
+      function pointsToSvgPath(points, isClosed = true) {
+        if (!points || points.length === 0) return '';
+        if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;
+        let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+        for (let i = 0; i < points.length - 1; i++) {
+          const cur = points[i];
+          const next = points[i + 1];
+          const cp1 = cur.outHandle || cur;
+          const cp2 = next.inHandle || next;
+          d += ` C ${cp1.x.toFixed(1)} ${cp1.y.toFixed(1)}, ${cp2.x.toFixed(1)} ${cp2.y.toFixed(1)}, ${next.x.toFixed(1)} ${next.y.toFixed(1)}`;
+        }
+        if (isClosed && points.length > 2) {
+          const last = points[points.length - 1];
+          const first = points[0];
+          const cp1 = last.outHandle || last;
+          const cp2 = first.inHandle || first;
+          d += ` C ${cp1.x.toFixed(1)} ${cp1.y.toFixed(1)}, ${cp2.x.toFixed(1)} ${cp2.y.toFixed(1)}, ${first.x.toFixed(1)} ${first.y.toFixed(1)} Z`;
+        }
+        return d;
+      }
+
+      function renderModelToCanvas(ctx, width, height, parts, scale, offsetX = 0, offsetY = 0) {
+        ctx.clearRect(0, 0, width, height);
+        ctx.save();
+        ctx.translate(width / 2 + offsetX, height / 2 + offsetY);
+        ctx.scale(scale, scale);
+
+        const sorted = [...parts].sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+        for (const p of sorted) {
+          if (p.isCircle || p.type === 'circle') {
+            ctx.beginPath();
+            ctx.arc(p.cx, p.cy, p.r, 0, Math.PI * 2);
+            if (p.fill && p.fill !== 'none') {
+              ctx.fillStyle = p.fill;
+              ctx.fill();
+            }
+            if (p.stroke && p.stroke !== 'none' && p.strokeWidth > 0) {
+              ctx.strokeStyle = p.stroke;
+              ctx.lineWidth = p.strokeWidth;
+              ctx.stroke();
+            }
+          } else if (p.points && p.points.length > 0) {
+            const d = pointsToSvgPath(p.points, p.closed !== false);
+            const path2d = new Path2D(d);
+            if (p.fill && p.fill !== 'none') {
+              ctx.fillStyle = p.fill;
+              ctx.fill(path2d);
+            }
+            if (p.stroke && p.stroke !== 'none' && p.strokeWidth > 0) {
+              ctx.strokeStyle = p.stroke;
+              ctx.lineWidth = p.strokeWidth;
+              ctx.lineJoin = 'round';
+              ctx.lineCap = 'round';
+              ctx.stroke(path2d);
+            }
+          }
+
+          if (p.subPaths && p.subPaths.length > 0) {
+            for (const sub of p.subPaths) {
+              if (sub.type === 'circle') {
+                ctx.beginPath();
+                ctx.arc(sub.cx, sub.cy, sub.r, 0, Math.PI * 2);
+                if (sub.fill && sub.fill !== 'none') {
+                  ctx.fillStyle = sub.fill;
+                  ctx.fill();
+                }
+                if (sub.stroke && sub.stroke !== 'none' && sub.strokeWidth > 0) {
+                  ctx.strokeStyle = sub.stroke;
+                  ctx.lineWidth = sub.strokeWidth;
+                  ctx.stroke();
+                }
+              }
+            }
+          }
+        }
+        ctx.restore();
+      }
+
+      // 1. ヒラメ（左向き・暗オリーブ褐色・淡色ヒレ・鋭い牙・受け口）
+      const HIRAME_PARTS = [
+        {
+          id: 'hirame_tail', zIndex: 1, fill: '#3d352b', stroke: '#1c1814', strokeWidth: 2.8, closed: true,
+          points: [
+            { x: 45, y: -8, type: 'corner', inHandle: { x: 45, y: -8 }, outHandle: { x: 58, y: -18 } },
+            { x: 85, y: -26, type: 'corner', inHandle: { x: 75, y: -24 }, outHandle: { x: 88, y: -10 } },
+            { x: 90, y: 0, type: 'smooth', inHandle: { x: 88, y: -10 }, outHandle: { x: 88, y: 10 } },
+            { x: 85, y: 26, type: 'corner', inHandle: { x: 88, y: 10 }, outHandle: { x: 75, y: 24 } },
+            { x: 45, y: 8, type: 'corner', inHandle: { x: 58, y: 18 }, outHandle: { x: 45, y: 8 } }
+          ]
+        },
+        {
+          id: 'hirame_dorsal', zIndex: 2, fill: '#d5ceb8', stroke: '#383226', strokeWidth: 2.8, closed: true,
+          points: [
+            { x: 42, y: -10, type: 'corner', inHandle: { x: 42, y: -10 }, outHandle: { x: 20, y: -35 } },
+            { x: -5, y: -40, type: 'smooth', inHandle: { x: 15, y: -40 }, outHandle: { x: -25, y: -30 } },
+            { x: -42, y: -18, type: 'corner', inHandle: { x: -35, y: -25 }, outHandle: { x: -42, y: -18 } },
+            { x: -32, y: -12, type: 'corner', inHandle: { x: -32, y: -12 }, outHandle: { x: -15, y: -22 } },
+            { x: 25, y: -8, type: 'smooth', inHandle: { x: 0, y: -18 }, outHandle: { x: 35, y: -8 } }
+          ]
+        },
+        {
+          id: 'hirame_ventral', zIndex: 2, fill: '#d5ceb8', stroke: '#383226', strokeWidth: 2.8, closed: true,
+          points: [
+            { x: 42, y: 10, type: 'corner', inHandle: { x: 42, y: 10 }, outHandle: { x: 20, y: 35 } },
+            { x: 0, y: 42, type: 'smooth', inHandle: { x: 18, y: 38 }, outHandle: { x: -20, y: 36 } },
+            { x: -36, y: 18, type: 'corner', inHandle: { x: -28, y: 26 }, outHandle: { x: -36, y: 18 } },
+            { x: -25, y: 12, type: 'corner', inHandle: { x: -25, y: 12 }, outHandle: { x: 0, y: 20 } },
+            { x: 25, y: 8, type: 'smooth', inHandle: { x: 10, y: 16 }, outHandle: { x: 35, y: 8 } }
+          ]
+        },
+        {
+          id: 'hirame_body_back', zIndex: 3, fill: '#453d33', stroke: '#1c1814', strokeWidth: 2.8, closed: true,
+          points: [
+            { x: 15, y: -18, type: 'smooth', inHandle: { x: 8, y: -18 }, outHandle: { x: 32, y: -12 } },
+            { x: 45, y: -8, type: 'corner', inHandle: { x: 38, y: -10 }, outHandle: { x: 45, y: 0 } },
+            { x: 45, y: 8, type: 'corner', inHandle: { x: 45, y: 0 }, outHandle: { x: 38, y: 10 } },
+            { x: 15, y: 18, type: 'smooth', inHandle: { x: 32, y: 12 }, outHandle: { x: 8, y: 18 } }
+          ]
+        },
+        {
+          id: 'hirame_body_mid', zIndex: 4, fill: '#453d33', stroke: '#1c1814', strokeWidth: 3, closed: true,
+          points: [
+            { x: -30, y: -16, type: 'smooth', inHandle: { x: -35, y: -12 }, outHandle: { x: -10, y: -26 } },
+            { x: -5, y: -28, type: 'smooth', inHandle: { x: -15, y: -28 }, outHandle: { x: 15, y: -20 } },
+            { x: 20, y: 0, type: 'smooth', inHandle: { x: 18, y: -12 }, outHandle: { x: 18, y: 12 } },
+            { x: 0, y: 28, type: 'smooth', inHandle: { x: 15, y: 22 }, outHandle: { x: -15, y: 28 } },
+            { x: -30, y: 16, type: 'smooth', inHandle: { x: -15, y: 26 }, outHandle: { x: -35, y: 12 } }
+          ]
+        },
+        { isCircle: true, cx: -15, cy: -8, r: 3.8, zIndex: 4.2, fill: '#2b251e', stroke: 'none', strokeWidth: 0 },
+        { isCircle: true, cx: 0, cy: -14, r: 4.2, zIndex: 4.2, fill: '#5c5446', stroke: 'none', strokeWidth: 0 },
+        { isCircle: true, cx: 15, cy: -8, r: 3.5, zIndex: 4.2, fill: '#2b251e', stroke: 'none', strokeWidth: 0 },
+        { isCircle: true, cx: -18, cy: 8, r: 4.0, zIndex: 4.2, fill: '#5c5446', stroke: 'none', strokeWidth: 0 },
+        { isCircle: true, cx: -4, cy: 14, r: 4.2, zIndex: 4.2, fill: '#2b251e', stroke: 'none', strokeWidth: 0 },
+        { isCircle: true, cx: 10, cy: 10, r: 3.5, zIndex: 4.2, fill: '#5c5446', stroke: 'none', strokeWidth: 0 },
+        { isCircle: true, cx: 0, cy: -1, r: 3.8, zIndex: 4.2, fill: '#2b251e', stroke: 'none', strokeWidth: 0 },
+        {
+          id: 'hirame_head', zIndex: 5, fill: '#453d33', stroke: '#1c1814', strokeWidth: 3, closed: true,
+          points: [
+            { x: -30, y: -16, type: 'corner', inHandle: { x: -30, y: -16 }, outHandle: { x: -44, y: -12 } },
+            { x: -56, y: -6, type: 'corner', inHandle: { x: -48, y: -10 }, outHandle: { x: -56, y: -6 } },
+            { x: -44, y: 2, type: 'corner', inHandle: { x: -50, y: 0 }, outHandle: { x: -44, y: 2 } },
+            { x: -64, y: 9, type: 'corner', inHandle: { x: -52, y: 4 }, outHandle: { x: -64, y: 9 } },
+            { x: -50, y: 15, type: 'corner', inHandle: { x: -58, y: 14 }, outHandle: { x: -42, y: 16 } },
+            { x: -30, y: 16, type: 'corner', inHandle: { x: -38, y: 15 }, outHandle: { x: -30, y: 16 } }
+          ]
+        },
+        {
+          id: 'hirame_mouth_inside', zIndex: 5.2, fill: '#4a0e0e', stroke: '#200505', strokeWidth: 1, closed: true,
+          points: [
+            { x: -56, y: -5, type: 'corner', inHandle: { x: -56, y: -5 }, outHandle: { x: -48, y: -2 } },
+            { x: -44, y: 2, type: 'corner', inHandle: { x: -46, y: 1 }, outHandle: { x: -48, y: 5 } },
+            { x: -64, y: 9, type: 'corner', inHandle: { x: -54, y: 6 }, outHandle: { x: -64, y: 9 } }
+          ]
+        },
+        {
+          id: 'hirame_jaw', zIndex: 5.8, fill: '#453d33', stroke: '#1c1814', strokeWidth: 2.5, closed: true,
+          points: [
+            { x: -44, y: 2, type: 'corner', inHandle: { x: -44, y: 2 }, outHandle: { x: -52, y: 5 } },
+            { x: -64, y: 9, type: 'corner', inHandle: { x: -58, y: 8 }, outHandle: { x: -62, y: 14 } },
+            { x: -50, y: 15, type: 'smooth', inHandle: { x: -58, y: 14 }, outHandle: { x: -42, y: 16 } },
+            { x: -38, y: 10, type: 'corner', inHandle: { x: -40, y: 12 }, outHandle: { x: -44, y: 2 } }
+          ]
+        },
+        {
+          id: 'hirame_teeth_upper', zIndex: 6.2, fill: '#ffffff', stroke: '#1c1814', strokeWidth: 0.8, closed: true,
+          points: [
+            { x: -55, y: -5, type: 'corner', inHandle: { x: -55, y: -5 }, outHandle: { x: -55, y: -5 } },
+            { x: -53, y: 0, type: 'corner', inHandle: { x: -53, y: 0 }, outHandle: { x: -53, y: 0 } },
+            { x: -51, y: -4, type: 'corner', inHandle: { x: -51, y: -4 }, outHandle: { x: -51, y: -4 } },
+            { x: -49, y: 1, type: 'corner', inHandle: { x: -49, y: 1 }, outHandle: { x: -49, y: 1 } },
+            { x: -47, y: -2, type: 'corner', inHandle: { x: -47, y: -2 }, outHandle: { x: -47, y: -2 } }
+          ]
+        },
+        {
+          id: 'hirame_teeth_lower', zIndex: 6.3, fill: '#ffffff', stroke: '#1c1814', strokeWidth: 0.8, closed: true,
+          points: [
+            { x: -61, y: 8, type: 'corner', inHandle: { x: -61, y: 8 }, outHandle: { x: -61, y: 8 } },
+            { x: -58, y: 3, type: 'corner', inHandle: { x: -58, y: 3 }, outHandle: { x: -58, y: 3 } },
+            { x: -55, y: 7, type: 'corner', inHandle: { x: -55, y: 7 }, outHandle: { x: -55, y: 7 } },
+            { x: -51, y: 3, type: 'corner', inHandle: { x: -51, y: 3 }, outHandle: { x: -51, y: 3 } },
+            { x: -47, y: 5, type: 'corner', inHandle: { x: -47, y: 5 }, outHandle: { x: -47, y: 5 } }
+          ]
+        },
+        // 目1
+        { isCircle: true, cx: -37, cy: -15, r: 6.0, zIndex: 6.8, fill: '#453d33', stroke: '#1c1814', strokeWidth: 1.5 },
+        { isCircle: true, cx: -37, cy: -15, r: 4.6, zIndex: 7.0, fill: '#ffffff', stroke: '#0f172a', strokeWidth: 1.2 },
+        { isCircle: true, cx: -38.5, cy: -15, r: 2.4, zIndex: 7.2, fill: '#0f172a', stroke: 'none', strokeWidth: 0 },
+        // 目2
+        { isCircle: true, cx: -31, cy: -9, r: 5.5, zIndex: 6.9, fill: '#453d33', stroke: '#1c1814', strokeWidth: 1.5 },
+        { isCircle: true, cx: -31, cy: -9, r: 4.2, zIndex: 7.1, fill: '#ffffff', stroke: '#0f172a', strokeWidth: 1.2 },
+        { isCircle: true, cx: -32.5, cy: -9, r: 2.2, zIndex: 7.3, fill: '#0f172a', stroke: 'none', strokeWidth: 0 },
+        // 胸ビレ
+        {
+          id: 'hirame_pectoral', zIndex: 8, fill: '#d5ceb8', stroke: '#383226', strokeWidth: 1.8, closed: true,
+          points: [
+            { x: -22, y: 2, type: 'corner', inHandle: { x: -22, y: 2 }, outHandle: { x: -34, y: -4 } },
+            { x: -38, y: 10, type: 'smooth', inHandle: { x: -36, y: 4 }, outHandle: { x: -28, y: 12 } },
+            { x: -22, y: 8, type: 'corner', inHandle: { x: -25, y: 10 }, outHandle: { x: -22, y: 8 } }
+          ]
+        }
+      ];
+
+      // 2. カレイ（右向き・キャメル色・白水玉・嘴状口・飛び出たとぼけ目）
+      const KAREI_PARTS = [
+        {
+          id: 'karei_tail', zIndex: 1, fill: '#8b4b2a', stroke: '#382013', strokeWidth: 2.8, closed: true,
+          points: [
+            { x: -45, y: -8, type: 'corner', inHandle: { x: -45, y: -8 }, outHandle: { x: -58, y: -18 } },
+            { x: -85, y: -26, type: 'corner', inHandle: { x: -75, y: -24 }, outHandle: { x: -88, y: -10 } },
+            { x: -90, y: 0, type: 'smooth', inHandle: { x: -88, y: -10 }, outHandle: { x: -88, y: 10 } },
+            { x: -85, y: 26, type: 'corner', inHandle: { x: -88, y: 10 }, outHandle: { x: -75, y: 24 } },
+            { x: -45, y: 8, type: 'corner', inHandle: { x: -58, y: 18 }, outHandle: { x: -45, y: 8 } }
+          ]
+        },
+        {
+          id: 'karei_dorsal', zIndex: 2, fill: '#8b4b2a', stroke: '#382013', strokeWidth: 2.8, closed: true,
+          points: [
+            { x: -42, y: -10, type: 'corner', inHandle: { x: -42, y: -10 }, outHandle: { x: -20, y: -35 } },
+            { x: 5, y: -40, type: 'smooth', inHandle: { x: -15, y: -40 }, outHandle: { x: 25, y: -30 } },
+            { x: 42, y: -18, type: 'corner', inHandle: { x: 35, y: -25 }, outHandle: { x: 42, y: -18 } },
+            { x: 32, y: -12, type: 'corner', inHandle: { x: 32, y: -12 }, outHandle: { x: 15, y: -22 } },
+            { x: -25, y: -8, type: 'smooth', inHandle: { x: 0, y: -18 }, outHandle: { x: -35, y: -8 } }
+          ]
+        },
+        {
+          id: 'karei_ventral', zIndex: 2, fill: '#8b4b2a', stroke: '#382013', strokeWidth: 2.8, closed: true,
+          points: [
+            { x: -42, y: 10, type: 'corner', inHandle: { x: -42, y: 10 }, outHandle: { x: -20, y: 35 } },
+            { x: 0, y: 42, type: 'smooth', inHandle: { x: -18, y: 38 }, outHandle: { x: 20, y: 36 } },
+            { x: 36, y: 18, type: 'corner', inHandle: { x: 28, y: 26 }, outHandle: { x: 36, y: 18 } },
+            { x: 25, y: 12, type: 'corner', inHandle: { x: 25, y: 12 }, outHandle: { x: 0, y: 20 } },
+            { x: -25, y: 8, type: 'smooth', inHandle: { x: -10, y: 16 }, outHandle: { x: -35, y: 8 } }
+          ]
+        },
+        {
+          id: 'karei_body_back', zIndex: 3, fill: '#ba8551', stroke: '#382013', strokeWidth: 2.8, closed: true,
+          points: [
+            { x: -15, y: -18, type: 'smooth', inHandle: { x: -8, y: -18 }, outHandle: { x: -32, y: -12 } },
+            { x: -45, y: -8, type: 'corner', inHandle: { x: -38, y: -10 }, outHandle: { x: -45, y: 0 } },
+            { x: -45, y: 8, type: 'corner', inHandle: { x: -45, y: 0 }, outHandle: { x: -38, y: 10 } },
+            { x: -15, y: 18, type: 'smooth', inHandle: { x: -32, y: 12 }, outHandle: { x: -8, y: 18 } }
+          ]
+        },
+        {
+          id: 'karei_body_mid', zIndex: 4, fill: '#ba8551', stroke: '#382013', strokeWidth: 3, closed: true,
+          points: [
+            { x: 30, y: -16, type: 'smooth', inHandle: { x: 35, y: -12 }, outHandle: { x: 10, y: -26 } },
+            { x: 5, y: -28, type: 'smooth', inHandle: { x: 15, y: -28 }, outHandle: { x: -15, y: -20 } },
+            { x: -20, y: 0, type: 'smooth', inHandle: { x: -18, y: -12 }, outHandle: { x: -18, y: 12 } },
+            { x: 0, y: 28, type: 'smooth', inHandle: { x: -15, y: 22 }, outHandle: { x: 15, y: 28 } },
+            { x: 30, y: 16, type: 'smooth', inHandle: { x: 15, y: 26 }, outHandle: { x: 35, y: 12 } }
+          ]
+        },
+        { isCircle: true, cx: 15, cy: -8, r: 3.8, zIndex: 4.2, fill: '#e5be90', stroke: 'none', strokeWidth: 0 },
+        { isCircle: true, cx: 0, cy: -14, r: 4.2, zIndex: 4.2, fill: '#e5be90', stroke: 'none', strokeWidth: 0 },
+        { isCircle: true, cx: -15, cy: -8, r: 3.5, zIndex: 4.2, fill: '#e5be90', stroke: 'none', strokeWidth: 0 },
+        { isCircle: true, cx: 18, cy: 8, r: 4.0, zIndex: 4.2, fill: '#e5be90', stroke: 'none', strokeWidth: 0 },
+        { isCircle: true, cx: 4, cy: 14, r: 4.2, zIndex: 4.2, fill: '#e5be90', stroke: 'none', strokeWidth: 0 },
+        { isCircle: true, cx: -10, cy: 10, r: 3.5, zIndex: 4.2, fill: '#e5be90', stroke: 'none', strokeWidth: 0 },
+        { isCircle: true, cx: 0, cy: -1, r: 3.8, zIndex: 4.2, fill: '#e5be90', stroke: 'none', strokeWidth: 0 },
+        {
+          id: 'karei_head', zIndex: 5, fill: '#ba8551', stroke: '#382013', strokeWidth: 3, closed: true,
+          points: [
+            { x: 30, y: -16, type: 'corner', inHandle: { x: 30, y: -16 }, outHandle: { x: 45, y: -10 } },
+            { x: 62, y: -5, type: 'corner', inHandle: { x: 50, y: -8 }, outHandle: { x: 62, y: -5 } },
+            { x: 50, y: 0, type: 'corner', inHandle: { x: 56, y: -2 }, outHandle: { x: 56, y: 4 } },
+            { x: 60, y: 10, type: 'corner', inHandle: { x: 50, y: 0 }, outHandle: { x: 60, y: 10 } },
+            { x: 48, y: 12, type: 'corner', inHandle: { x: 55, y: 11 }, outHandle: { x: 42, y: 15 } },
+            { x: 30, y: 16, type: 'corner', inHandle: { x: 40, y: 14 }, outHandle: { x: 30, y: 16 } }
+          ]
+        },
+        // 目1
+        { isCircle: true, cx: 48, cy: -14, r: 6.0, zIndex: 6.8, fill: '#ba8551', stroke: '#382013', strokeWidth: 1.5 },
+        { isCircle: true, cx: 48, cy: -14, r: 4.6, zIndex: 7.0, fill: '#ffffff', stroke: '#0f172a', strokeWidth: 1.2 },
+        { isCircle: true, cx: 49.5, cy: -14, r: 2.4, zIndex: 7.2, fill: '#0f172a', stroke: 'none', strokeWidth: 0 },
+        // 目2
+        { isCircle: true, cx: 40, cy: -9, r: 5.5, zIndex: 6.9, fill: '#ba8551', stroke: '#382013', strokeWidth: 1.5 },
+        { isCircle: true, cx: 40, cy: -9, r: 4.2, zIndex: 7.1, fill: '#ffffff', stroke: '#0f172a', strokeWidth: 1.2 },
+        { isCircle: true, cx: 41.5, cy: -9, r: 2.2, zIndex: 7.3, fill: '#0f172a', stroke: 'none', strokeWidth: 0 },
+        // 胸ビレ
+        {
+          id: 'karei_pectoral', zIndex: 8, fill: '#8b4b2a', stroke: '#382013', strokeWidth: 2.2, closed: true,
+          points: [
+            { x: 22, y: 2, type: 'corner', inHandle: { x: 22, y: 2 }, outHandle: { x: 34, y: -4 } },
+            { x: 38, y: 10, type: 'smooth', inHandle: { x: 36, y: 4 }, outHandle: { x: 28, y: 12 } },
+            { x: 22, y: 8, type: 'corner', inHandle: { x: 25, y: 10 }, outHandle: { x: 22, y: 8 } }
+          ]
+        }
+      ];
+
+      // 3. タコ（赤い大頭・怒り眉・つぶらな黒目・丸いおちょぼ口・跳ね足2本＋垂れ足6本・オレンジ吸盤）
+      const OCTOPUS_PARTS = [
+        {
+          id: 'octopus_tentacle_1', zIndex: 1, fill: '#ea1d2d', stroke: '#b91c1c', strokeWidth: 1.5, closed: true,
+          points: [
+            { x: -14, y: 4, type: 'corner', inHandle: { x: -14, y: 4 }, outHandle: { x: -26, y: 2 } },
+            { x: -42, y: -4, type: 'smooth', inHandle: { x: -34, y: 2 }, outHandle: { x: -46, y: -10 } },
+            { x: -40, y: -12, type: 'corner', inHandle: { x: -44, y: -12 }, outHandle: { x: -36, y: -8 } },
+            { x: -24, y: 0, type: 'smooth', inHandle: { x: -32, y: -4 }, outHandle: { x: -16, y: 6 } },
+            { x: -10, y: 10, type: 'corner', inHandle: { x: -16, y: 6 }, outHandle: { x: -10, y: 10 } }
+          ],
+          subPaths: [
+            { type: 'circle', cx: -36, cy: -5, r: 2.2, fill: '#f97316' },
+            { type: 'circle', cx: -28, cy: 0, r: 2.5, fill: '#f97316' },
+            { type: 'circle', cx: -18, cy: 5, r: 2.7, fill: '#f97316' }
+          ]
+        },
+        {
+          id: 'octopus_tentacle_8', zIndex: 1, fill: '#ea1d2d', stroke: '#b91c1c', strokeWidth: 1.5, closed: true,
+          points: [
+            { x: 10, y: 10, type: 'corner', inHandle: { x: 10, y: 10 }, outHandle: { x: 16, y: 6 } },
+            { x: 24, y: 0, type: 'smooth', inHandle: { x: 16, y: 6 }, outHandle: { x: 32, y: -4 } },
+            { x: 40, y: -12, type: 'corner', inHandle: { x: 36, y: -8 }, outHandle: { x: 44, y: -12 } },
+            { x: 42, y: -4, type: 'smooth', inHandle: { x: 46, y: -10 }, outHandle: { x: 34, y: 2 } },
+            { x: 14, y: 4, type: 'corner', inHandle: { x: 26, y: 2 }, outHandle: { x: 14, y: 4 } }
+          ],
+          subPaths: [
+            { type: 'circle', cx: 36, cy: -5, r: 2.2, fill: '#f97316' },
+            { type: 'circle', cx: 28, cy: 0, r: 2.5, fill: '#f97316' },
+            { type: 'circle', cx: 18, cy: 5, r: 2.7, fill: '#f97316' }
+          ]
+        },
+        {
+          id: 'octopus_tentacle_2', zIndex: 2, fill: '#dc2626', stroke: '#b91c1c', strokeWidth: 1.5, closed: true,
+          points: [
+            { x: -18, y: 6, type: 'corner', inHandle: { x: -18, y: 6 }, outHandle: { x: -20, y: 14 } },
+            { x: -22, y: 22, type: 'smooth', inHandle: { x: -24, y: 18 }, outHandle: { x: -20, y: 26 } },
+            { x: -15, y: 26, type: 'smooth', inHandle: { x: -18, y: 27 }, outHandle: { x: -13, y: 24 } },
+            { x: -14, y: 16, type: 'smooth', inHandle: { x: -13, y: 22 }, outHandle: { x: -14, y: 10 } },
+            { x: -13, y: 7, type: 'corner', inHandle: { x: -13, y: 10 }, outHandle: { x: -13, y: 7 } }
+          ],
+          subPaths: [
+            { type: 'circle', cx: -18, cy: 16, r: 2.2, fill: '#f97316' },
+            { type: 'circle', cx: -16, cy: 22, r: 2.0, fill: '#f97316' }
+          ]
+        },
+        {
+          id: 'octopus_tentacle_3', zIndex: 3, fill: '#ea1d2d', stroke: '#b91c1c', strokeWidth: 1.5, closed: true,
+          points: [
+            { x: -12, y: 7, type: 'corner', inHandle: { x: -12, y: 7 }, outHandle: { x: -13, y: 16 } },
+            { x: -13, y: 26, type: 'smooth', inHandle: { x: -15, y: 22 }, outHandle: { x: -11, y: 30 } },
+            { x: -6, y: 29, type: 'smooth', inHandle: { x: -10, y: 31 }, outHandle: { x: -4, y: 27 } },
+            { x: -6, y: 18, type: 'smooth', inHandle: { x: -5, y: 24 }, outHandle: { x: -6, y: 12 } },
+            { x: -6, y: 8, type: 'corner', inHandle: { x: -6, y: 12 }, outHandle: { x: -6, y: 8 } }
+          ],
+          subPaths: [
+            { type: 'circle', cx: -9, cy: 17, r: 2.3, fill: '#f97316' },
+            { type: 'circle', cx: -8, cy: 24, r: 2.1, fill: '#f97316' }
+          ]
+        },
+        {
+          id: 'octopus_tentacle_4', zIndex: 4, fill: '#dc2626', stroke: '#b91c1c', strokeWidth: 1.5, closed: true,
+          points: [
+            { x: -5, y: 8, type: 'corner', inHandle: { x: -5, y: 8 }, outHandle: { x: -6, y: 18 } },
+            { x: -5, y: 29, type: 'smooth', inHandle: { x: -7, y: 24 }, outHandle: { x: -3, y: 33 } },
+            { x: 1, y: 32, type: 'smooth', inHandle: { x: -3, y: 34 }, outHandle: { x: 3, y: 29 } },
+            { x: 1, y: 19, type: 'smooth', inHandle: { x: 2, y: 25 }, outHandle: { x: 1, y: 13 } },
+            { x: 0, y: 9, type: 'corner', inHandle: { x: 1, y: 13 }, outHandle: { x: 0, y: 9 } }
+          ],
+          subPaths: [
+            { type: 'circle', cx: -2, cy: 18, r: 2.4, fill: '#f97316' },
+            { type: 'circle', cx: -1, cy: 26, r: 2.2, fill: '#f97316' }
+          ]
+        },
+        {
+          id: 'octopus_tentacle_5', zIndex: 4, fill: '#ea1d2d', stroke: '#b91c1c', strokeWidth: 1.5, closed: true,
+          points: [
+            { x: 0, y: 9, type: 'corner', inHandle: { x: 0, y: 9 }, outHandle: { x: -1, y: 13 } },
+            { x: -1, y: 19, type: 'smooth', inHandle: { x: -1, y: 13 }, outHandle: { x: -2, y: 25 } },
+            { x: -1, y: 32, type: 'smooth', inHandle: { x: -3, y: 29 }, outHandle: { x: 3, y: 34 } },
+            { x: 5, y: 29, type: 'smooth', inHandle: { x: 3, y: 33 }, outHandle: { x: 7, y: 24 } },
+            { x: 5, y: 8, type: 'corner', inHandle: { x: 6, y: 18 }, outHandle: { x: 5, y: 8 } }
+          ],
+          subPaths: [
+            { type: 'circle', cx: 2, cy: 18, r: 2.4, fill: '#f97316' },
+            { type: 'circle', cx: 1, cy: 26, r: 2.2, fill: '#f97316' }
+          ]
+        },
+        {
+          id: 'octopus_tentacle_6', zIndex: 3, fill: '#dc2626', stroke: '#b91c1c', strokeWidth: 1.5, closed: true,
+          points: [
+            { x: 6, y: 8, type: 'corner', inHandle: { x: 6, y: 8 }, outHandle: { x: 6, y: 12 } },
+            { x: 6, y: 18, type: 'smooth', inHandle: { x: 6, y: 12 }, outHandle: { x: 5, y: 24 } },
+            { x: 6, y: 29, type: 'smooth', inHandle: { x: 4, y: 27 }, outHandle: { x: 10, y: 31 } },
+            { x: 13, y: 26, type: 'smooth', inHandle: { x: 11, y: 30 }, outHandle: { x: 15, y: 22 } },
+            { x: 12, y: 7, type: 'corner', inHandle: { x: 13, y: 16 }, outHandle: { x: 12, y: 7 } }
+          ],
+          subPaths: [
+            { type: 'circle', cx: 9, cy: 17, r: 2.3, fill: '#f97316' },
+            { type: 'circle', cx: 8, cy: 24, r: 2.1, fill: '#f97316' }
+          ]
+        },
+        {
+          id: 'octopus_tentacle_7', zIndex: 2, fill: '#ea1d2d', stroke: '#b91c1c', strokeWidth: 1.5, closed: true,
+          points: [
+            { x: 13, y: 7, type: 'corner', inHandle: { x: 13, y: 7 }, outHandle: { x: 13, y: 10 } },
+            { x: 14, y: 16, type: 'smooth', inHandle: { x: 14, y: 10 }, outHandle: { x: 13, y: 22 } },
+            { x: 15, y: 26, type: 'smooth', inHandle: { x: 13, y: 24 }, outHandle: { x: 18, y: 27 } },
+            { x: 22, y: 22, type: 'smooth', inHandle: { x: 20, y: 26 }, outHandle: { x: 24, y: 18 } },
+            { x: 18, y: 6, type: 'corner', inHandle: { x: 20, y: 14 }, outHandle: { x: 18, y: 6 } }
+          ],
+          subPaths: [
+            { type: 'circle', cx: 18, cy: 16, r: 2.2, fill: '#f97316' },
+            { type: 'circle', cx: 16, cy: 22, r: 2.0, fill: '#f97316' }
+          ]
+        },
+        // 丸い赤頭
+        { isCircle: true, cx: 0, cy: -8, r: 26, zIndex: 5, fill: '#ea1d2d', stroke: '#be123c', strokeWidth: 2 },
+        // 眉毛
+        {
+          id: 'octopus_brow_left', zIndex: 6, fill: 'none', stroke: '#991b1b', strokeWidth: 1.6, closed: false,
+          points: [
+            { x: -14, y: -11, type: 'corner', inHandle: { x: -14, y: -11 }, outHandle: { x: -12, y: -13 } },
+            { x: -10, y: -13, type: 'smooth', inHandle: { x: -12, y: -13 }, outHandle: { x: -8, y: -13 } },
+            { x: -6, y: -11, type: 'corner', inHandle: { x: -8, y: -13 }, outHandle: { x: -6, y: -11 } }
+          ]
+        },
+        {
+          id: 'octopus_brow_right', zIndex: 6, fill: 'none', stroke: '#991b1b', strokeWidth: 1.6, closed: false,
+          points: [
+            { x: 6, y: -11, type: 'corner', inHandle: { x: 6, y: -11 }, outHandle: { x: 8, y: -13 } },
+            { x: 10, y: -13, type: 'smooth', inHandle: { x: 8, y: -13 }, outHandle: { x: 12, y: -13 } },
+            { x: 14, y: -11, type: 'corner', inHandle: { x: 12, y: -13 }, outHandle: { x: 14, y: -11 } }
+          ]
+        },
+        // つぶらな黒目
+        { isCircle: true, cx: -10, cy: -5, r: 3.8, zIndex: 7, fill: '#1e293b', stroke: 'none', strokeWidth: 0 },
+        { isCircle: true, cx: 10, cy: -5, r: 3.8, zIndex: 7, fill: '#1e293b', stroke: 'none', strokeWidth: 0 },
+        // おちょぼ口
+        { isCircle: true, cx: 0, cy: 3, r: 6.2, zIndex: 8, fill: '#f97316', stroke: '#ea580c', strokeWidth: 1.2 },
+        { isCircle: true, cx: 0, cy: 3, r: 3.4, zIndex: 9, fill: '#7f1d1d', stroke: 'none', strokeWidth: 0 }
+      ];
+
+      function renderPreviewCharacters() {
+        const allyC = document.getElementById('allyCharCanvas');
+        const allyFishName = document.getElementById('allyFishName');
+        const fishCatalogTitle = document.getElementById('fishCatalogTitle');
+
+        if (allyC) {
+          const ctx = allyC.getContext('2d');
+          if (fishCatalogIndex === 0) {
+            renderModelToCanvas(ctx, allyC.width, allyC.height, KAREI_PARTS, 0.72, -4, 0);
+            if (allyFishName) allyFishName.innerText = 'カレイ (自軍・右向き)';
+            if (fishCatalogTitle) fishCatalogTitle.innerText = 'ターゲット [1/2]';
+          } else {
+            renderModelToCanvas(ctx, allyC.width, allyC.height, HIRAME_PARTS, 0.72, 4, 0);
+            if (allyFishName) allyFishName.innerText = 'ヒラメ (自軍・左向き)';
+            if (fishCatalogTitle) fishCatalogTitle.innerText = 'ターゲット [2/2]';
+          }
+        }
+
+        const enemyC = document.getElementById('enemyCharCanvas');
+        if (enemyC) {
+          const ctx = enemyC.getContext('2d');
+          renderModelToCanvas(ctx, enemyC.width, enemyC.height, OCTOPUS_PARTS, 1.25, 0, -2);
+        }
+      }
+
+      // ─── 4. 色変換・スタイル適用処理 ───
+      function applySettings() {
+        const root = document.documentElement;
+        const basePalette = PALETTES.off;
+        const targetPalette = PALETTES[state.colorMode] || PALETTES.off;
+        const factor = state.colorMode === 'off' ? 0 : (state.intensity / 100);
+
+        // 各セマンティックカラーを補間してCSS変数に適用
+        Object.keys(basePalette).forEach(key => {
+          const blended = interpolateColor(basePalette[key], targetPalette[key], factor);
+          const cssVarName = '--color-' + key.replace(/([A-Z])/g, '-$1').toLowerCase();
+          root.style.setProperty(cssVarName, blended);
+        });
+
+        // パターン・模様の強度
+        root.style.setProperty('--pattern-opacity', factor.toFixed(2));
+
+        // 色覚マトリクスフィルターのリアルタイム更新
+        updateColorMatrixFilter();
+
+        // 実際のキャラクター（カレイ・タコ）のCanvas描画
+        renderPreviewCharacters();
+
+        // UI表示の更新
+        updateUiElements();
+      }
+
+      function updateUiElements() {
+        // バッジ更新
+        const modeBadge = document.getElementById('currentModeBadge');
+        const modeNames = {
+          off: 'オフ',
+          protanopia: '赤・緑 補助 (1型)',
+          deuteranopia: '緑・赤 補助 (2型)',
+          tritanopia: '青・黄 補助 (3型)'
+        };
+        if (modeBadge) {
+          modeBadge.innerText = modeNames[state.colorMode] || 'オフ';
+          modeBadge.style.background = state.colorMode === 'off' ? 'rgba(255,255,255,0.08)' : 'rgba(56,189,248,0.2)';
+        }
+
+        const intensityBadge = document.getElementById('intensityValBadge');
+        if (intensityBadge) {
+          intensityBadge.innerText = `${state.intensity}%`;
+        }
+
+        const fpsBadge = document.getElementById('currentFpsBadge');
+        if (fpsBadge) {
+          fpsBadge.innerText = `${state.fps} FPS`;
+        }
+
+        // ボタングループのactiveクラス更新 (カード内 ＆ 下部常駐固定バーの横並び4ボタンの両方を完全同期)
+        document.querySelectorAll('#modeButtonGroup .btn-choice').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.mode === state.colorMode);
+        });
+
+        document.querySelectorAll('.btn-quick-mode').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.mode === state.colorMode);
+        });
+
+        document.querySelectorAll('#fpsButtonGroup .btn-choice').forEach(btn => {
+          btn.classList.toggle('active', parseInt(btn.dataset.fps, 10) === state.fps);
+        });
+
+        // ◯◯出現！文字色チップのactiveクラスとプレビューテキスト更新
+        document.querySelectorAll('#spawnColorChips .spawn-chip').forEach(chip => {
+          chip.classList.toggle('active', chip.dataset.color === state.spawnAlertColor);
+        });
+        const spawnPreview = document.getElementById('spawnPreviewText');
+        if (spawnPreview) {
+          spawnPreview.style.color = state.spawnAlertColor;
+        }
+
+        // 強度スライダーの無効化切り替え (オフ時はスライダー非活性)
+        const slider = document.getElementById('intensitySlider');
+        const btnReset = document.getElementById('btnResetIntensity');
+        if (slider) {
+          slider.disabled = (state.colorMode === 'off');
+          slider.value = state.intensity;
+        }
+        if (btnReset) {
+          btnReset.disabled = (state.colorMode === 'off');
+        }
+
+        // プレビューの非色情報の調整
+        const unitAllyTag = document.getElementById('unitAllyTag');
+        const unitEnemyTag = document.getElementById('unitEnemyTag');
+        if (state.colorMode !== 'off') {
+          if (unitAllyTag) unitAllyTag.innerHTML = '🛡️ [味方・保護]';
+          if (unitEnemyTag) unitEnemyTag.innerHTML = '⚔️ [敵・回避]';
+        } else {
+          if (unitAllyTag) unitAllyTag.innerHTML = '🛡️ [味方]';
+          if (unitEnemyTag) unitEnemyTag.innerHTML = '⚔️ [敵]';
+        }
+      }
+
+      // ─── 0. Web Audio API による専用効果音エンジン (外部ファイル不要・即時再生) ───
+      let audioCtx = null;
+      function getAudioContext() {
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (AudioContextClass) {
+            audioCtx = new AudioContextClass();
+          }
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        return audioCtx;
+      }
+
+      // タップ音 (ポチッ)
+      function playTapSound() {
+        try {
+          const ctx = getAudioContext();
+          if (!ctx) return;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(800, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(400, ctx.currentTime + 0.05);
+          gain.gain.setValueAtTime(0.18, ctx.currentTime);
+          gain.gain.linearRampToValueAtTime(0.01, ctx.currentTime + 0.05);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.05);
+        } catch (e) { }
+      }
+
+      // スライダードラッグ音 (チチッ・周波数が連動)
+      let lastTickTime = 0;
+      function playSliderTickSound(val) {
+        const now = performance.now();
+        if (now - lastTickTime < 40) return;
+        lastTickTime = now;
+        try {
+          const ctx = getAudioContext();
+          if (!ctx) return;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          const freq = 450 + (val || 0) * 8;
+          osc.frequency.setValueAtTime(freq, ctx.currentTime);
+          gain.gain.setValueAtTime(0.08, ctx.currentTime);
+          gain.gain.linearRampToValueAtTime(0.001, ctx.currentTime + 0.025);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.025);
+        } catch (e) { }
+      }
+
+      // 設定保存音 (チャリーン / ド-ミ-ソ和音)
+      function playSaveSound() {
+        try {
+          const ctx = getAudioContext();
+          if (!ctx) return;
+          const notes = [523.25, 659.25, 783.99, 1046.50];
+          notes.forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.06);
+            gain.gain.setValueAtTime(0.12, ctx.currentTime + idx * 0.06);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.06 + 0.25);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(ctx.currentTime + idx * 0.06);
+            osc.stop(ctx.currentTime + idx * 0.06 + 0.25);
+          });
+        } catch (e) { }
+      }
+
+      // デフォルトリセット音 (ポロン/下降音)
+      function playResetSound() {
+        try {
+          const ctx = getAudioContext();
+          if (!ctx) return;
+          const notes = [659.25, 523.25, 392.00];
+          notes.forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.07);
+            gain.gain.setValueAtTime(0.12, ctx.currentTime + idx * 0.07);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.07 + 0.2);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(ctx.currentTime + idx * 0.07);
+            osc.stop(ctx.currentTime + idx * 0.07 + 0.2);
+          });
+        } catch (e) { }
+      }
+
+      // ホーム画面に戻る音 (ピピッ)
+      function playHomeSound() {
+        try {
+          const ctx = getAudioContext();
+          if (!ctx) return;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(880, ctx.currentTime);
+          osc.frequency.setValueAtTime(1320, ctx.currentTime + 0.08);
+          gain.gain.setValueAtTime(0.15, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.2);
+        } catch (e) { }
+      }
+
+      // トースト通知表示
+      function showSaveToast(message = '✅ 設定をブラウザに保存しました！') {
+        const toast = document.getElementById('saveToast');
+        if (!toast) return;
+        toast.innerText = message;
+        toast.classList.remove('hidden');
+        clearTimeout(toast._timeout);
+        toast._timeout = setTimeout(() => {
+          toast.classList.add('hidden');
+        }, 2500);
+      }
+
+      // ─── 5. ブラウザ保存・復元処理 (Storage Persistence) ───
+      function saveSettings() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          localStorage.setItem('hirame_target_fps', state.fps.toString());
+          localStorage.setItem('hirame_accessibility_settings', JSON.stringify(state));
+          localStorage.setItem('hirame_spawn_alert_color', state.spawnAlertColor || '#f472b6');
+          // ゲーム本体や他タブに即時通知
+          try {
+            const channel = new BroadcastChannel('hirame_settings_channel');
+            channel.postMessage({ type: 'UPDATE_ACCESSIBILITY', settings: state });
+          } catch (e) { }
+        } catch (err) {
+          console.warn('[Accessibility Settings] localStorage save failed:', err);
+        }
+      }
+
+      function loadSettings() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('hirame_accessibility_settings');
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (typeof parsed.fps === 'number') state.fps = parsed.fps;
+            if (typeof parsed.colorMode === 'string') state.colorMode = parsed.colorMode;
+            if (typeof parsed.intensity === 'number') state.intensity = parsed.intensity;
+            if (typeof parsed.spawnAlertColor === 'string') state.spawnAlertColor = parsed.spawnAlertColor;
+          }
+          const savedFps = localStorage.getItem('hirame_target_fps');
+          if (savedFps) {
+            state.fps = parseInt(savedFps, 10) || 60;
+          }
+          const savedSpawnColor = localStorage.getItem('hirame_spawn_alert_color');
+          if (savedSpawnColor) {
+            state.spawnAlertColor = savedSpawnColor;
+          }
+        } catch (err) {
+          console.warn('[Accessibility Settings] localStorage load failed:', err);
+        }
+      }
+
+      // ─── 6. イベント処理 (全操作でSE再生＆即時反映) ───
+      function initEventHandlers() {
+        // モード選択ボタン (カード内)
+        document.querySelectorAll('#modeButtonGroup .btn-choice').forEach(btn => {
+          btn.addEventListener('click', () => {
+            playTapSound();
+            const mode = btn.dataset.mode;
+            if (mode) {
+              state.colorMode = mode;
+              applySettings();
+              saveSettings();
+            }
+          });
+        });
+
+        // 下部常駐固定バーの横並び4ボタン (スクロール不要で常にワンタップ切り替え)
+        document.querySelectorAll('.btn-quick-mode').forEach(btn => {
+          btn.addEventListener('click', () => {
+            playTapSound();
+            const mode = btn.dataset.mode;
+            if (mode) {
+              state.colorMode = mode;
+              applySettings();
+              saveSettings();
+            }
+          });
+        });
+
+        // 魚図鑑切り替えボタン (◀ 前の魚 / 次の魚 ▶)
+        document.getElementById('btnPrevFish')?.addEventListener('click', () => {
+          playTapSound();
+          fishCatalogIndex = (fishCatalogIndex === 0 ? 1 : 0);
+          renderPreviewCharacters();
+        });
+        document.getElementById('btnNextFish')?.addEventListener('click', () => {
+          playTapSound();
+          fishCatalogIndex = (fishCatalogIndex === 0 ? 1 : 0);
+          renderPreviewCharacters();
+        });
+
+        // 「◯◯出現！」文字色選択チップ
+        document.querySelectorAll('#spawnColorChips .spawn-chip').forEach(chip => {
+          chip.addEventListener('click', () => {
+            playTapSound();
+            const col = chip.dataset.color;
+            if (col) {
+              state.spawnAlertColor = col;
+              applySettings();
+              saveSettings();
+            }
+          });
+        });
+
+        // FPS選択ボタン
+        document.querySelectorAll('#fpsButtonGroup .btn-choice').forEach(btn => {
+          btn.addEventListener('click', () => {
+            playTapSound();
+            const fps = parseInt(btn.dataset.fps, 10);
+            if (!isNaN(fps)) {
+              state.fps = fps;
+              applySettings();
+              saveSettings();
+            }
+          });
+        });
+
+        // 強度スライダー
+        const slider = document.getElementById('intensitySlider');
+        slider?.addEventListener('input', (e) => {
+          const val = parseInt(e.target.value, 10) || 0;
+          state.intensity = val;
+          playSliderTickSound(val);
+          applySettings();
+        });
+        slider?.addEventListener('change', () => {
+          saveSettings();
+        });
+
+        // 強度リセットボタン
+        const btnReset = document.getElementById('btnResetIntensity');
+        btnReset?.addEventListener('click', () => {
+          playTapSound();
+          state.intensity = 100;
+          applySettings();
+          saveSettings();
+        });
+
+        // ── アクションバー操作ボタン ──
+        // 1. 設定保存ボタン
+        document.getElementById('btnSaveSettings')?.addEventListener('click', () => {
+          playSaveSound();
+          saveSettings();
+          showSaveToast('💾 設定をブラウザに保存しました！');
+        });
+
+        // 2. ホーム画面に戻るボタン
+        document.getElementById('btnGoHome')?.addEventListener('click', () => {
+          playHomeSound();
+          saveSettings();
+          setTimeout(() => {
+            if (window.opener && !window.opener.closed) {
+              window.opener.focus();
+              window.close();
+            } else {
+              // 相対パスでindex.htmlへ安全に復帰 (GitHub Pages等のサブディレクトリ環境対応)
+              window.location.href = './index.html';
+            }
+          }, 150);
+        });
+
+        // 3. デフォルトに戻すボタン
+        document.getElementById('btnResetAll')?.addEventListener('click', () => {
+          playResetSound();
+          state.fps = 60;
+          state.colorMode = 'off';
+          state.intensity = 100;
+          state.spawnAlertColor = '#f472b6';
+          applySettings();
+          saveSettings();
+          showSaveToast('🔄 すべての設定を初期値（デフォルト）に戻しました');
+        });
+      }
+
+      // ─── 初期化実行 ───
+      loadSettings();
+      initEventHandlers();
+      applySettings();
+
+    })();
+  </script>
+</body>
+</html>

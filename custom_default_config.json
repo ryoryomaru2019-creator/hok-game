@@ -1,0 +1,62 @@
+{
+  "ambientConfig": {
+    "enabled": true,
+    "backgroundImage": {
+      "enabled": false,
+      "dataUrl": "",
+      "fit": "cover",
+      "opacity": 1.0
+    },
+    "gradient": {
+      "enabled": true,
+      "topColor": "#365314",
+      "midColor": "#65a30d",
+      "deepColor": "#3f6212",
+      "bottomColor": "#1c1917"
+    },
+    "lightRays": {
+      "enabled": true,
+      "color": "#ffffff",
+      "alpha": 0.14,
+      "count": 5,
+      "intensity": 1.0
+    },
+    "ground": {
+      "enabled": true,
+      "topColor": "#786047",
+      "bottomColor": "#3b2b1d",
+      "plantColor": "#15803d",
+      "showPlants": true
+    },
+    "bubbles": {
+      "enabled": true,
+      "count": 25,
+      "color": "#ffffff"
+    },
+    "smallFish": {
+      "enabled": true,
+      "count": 15,
+      "color": "#e0f2fe"
+    },
+    "flowEffect": {
+      "enabled": false,
+      "count": 15,
+      "color": "#38bdf8",
+      "speed": 1.0,
+      "size": 20
+    },
+    "sparks": {
+      "enabled": false,
+      "count": 20,
+      "color": "#facc15",
+      "shape": "spark",
+      "speed": 1.0
+    },
+    "presets": [
+      { "id": "bubbles", "name": "🫧 泡", "type": "bubbles", "enabled": true, "count": 25, "speed": 1.0 },
+      { "id": "small_fish", "name": "🐟 小魚 (イワシ群)", "type": "small_fish", "enabled": true, "count": 15, "speed": 1.0 },
+      { "id": "halloween_pumpkin", "name": "🎃 カボチャ (半透明)", "type": "custom", "enabled": true, "icon": "🎃", "count": 6, "speed": 0.5, "isWhiteTranslucent": true, "opacity": 0.45 },
+      { "id": "halloween_ghost", "name": "👻 オバケ (半透明)", "type": "custom", "enabled": true, "icon": "👻", "count": 6, "speed": 0.7, "isWhiteTranslucent": true, "opacity": 0.5 }
+    ]
+  }
+}
