@@ -6,7 +6,8 @@ export const DEFAULT_BGM_PLAYLIST = [
   { id: 'onabe_the_mic', title: 'ONABE THE MIC – Hyper Boil Twins', src: './bgm/ONABE THE MIC – Hyper Boil Twins.mp3', enabled: true, weight: 15 },
   { id: 'eenyade', title: 'ええんやで', src: './bgm/ええんやで.mp3', enabled: true, weight: 15 },
   { id: 'haraheri', title: 'はらへりひれはれ', src: './bgm/はらへりひれはれ.mp3', enabled: true, weight: 10 },
-  { id: 'tonton', title: 'トントン！！！', src: './bgm/トントン！！！.mp3', enabled: true, weight: 10 }
+  { id: 'tonton', title: 'トントン！！！', src: './bgm/トントン！！！.mp3', enabled: true, weight: 10 },
+  { id: 'agt47', title: 'AGT47', src: './bgm/AGT47.mp3', enabled: true, weight: 15 }
 ];
 
 export function resolveAssetPath(src) {
