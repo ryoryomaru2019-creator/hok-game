@@ -8802,9 +8802,9 @@ window.addEventListener('DOMContentLoaded', () => {
         setRankingSyncStatus('<span style="color:#38bdf8;">🔄 世界ランキング (GAS) から最新データを同期中...</span>');
       }
       try {
-        const onlineList = await fetchOnlineLeaderboard('yearly', 'all', []);
+        const onlineList = await fetchOnlineLeaderboard('yearly', 'all', [], { forceRefresh: true });
         renderRankingTable();
-        setRankingSyncStatus(`<span style="color:#22c55e;">✅ 世界ランキング同期完了（オンライン取得: ${onlineList.length}件）</span>`);
+        setRankingSyncStatus(`<span style="color:#22c55e;">✅ 世界ランキング同期完了（オンライン取得: ${onlineList.length}件 / 削除済みキャッシュも除去）</span>`);
       } catch (err) {
         setRankingSyncStatus('<span style="color:#f43f5e;">❌ 世界ランキングの同期に失敗しました。ローカルデータを表示しています。</span>');
       }

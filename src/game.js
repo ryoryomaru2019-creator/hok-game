@@ -2420,7 +2420,8 @@ export class Game {
       maxCombo: payload.maxCombo,
       title: payload.title,
       date: payload.date,
-      played_at: payload.played_at
+      played_at: payload.played_at,
+      synced: false
     };
 
     list.push(entry);
@@ -2444,9 +2445,30 @@ export class Game {
     const isEntryKept = trimmedList.some(x => x.id === entry.id);
     if (isEntryKept) {
       try {
-        submitScoreToOnline(entry).catch(err => {
-          console.warn('[Ranking] Online submit background error:', err);
-        });
+        submitScoreToOnline(entry)
+          .then(ok => {
+            if (ok) {
+              try {
+                const rawLb = localStorage.getItem('hirame_leaderboard');
+                if (rawLb) {
+                  const arr = JSON.parse(rawLb);
+                  if (Array.isArray(arr)) {
+                    let updated = false;
+                    for (const it of arr) {
+                      if (it && it.id === entry.id) {
+                        it.synced = true;
+                        updated = true;
+                      }
+                    }
+                    if (updated) localStorage.setItem('hirame_leaderboard', JSON.stringify(arr));
+                  }
+                }
+              } catch (e) {}
+            }
+          })
+          .catch(err => {
+            console.warn('[Ranking] Online submit background error:', err);
+          });
       } catch (e) {}
     }
 

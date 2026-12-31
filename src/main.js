@@ -30,9 +30,9 @@ window.addEventListener('DOMContentLoaded', () => {
       fetchOnlineLeaderboard('yearly', 'all').then(() => {
         renderLeaderboard();
         renderResultRanking();
-      }).catch(() => {});
+      }).catch(() => { });
     });
-  } catch (e) {}
+  } catch (e) { }
 
   const canvas = document.getElementById('gameCanvas');
   const renderer = new GameRenderer(canvas);
@@ -44,7 +44,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const w = window.visualViewport ? window.visualViewport.width : window.innerWidth;
     const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
     renderer.resize(w, h);
-    
+
     // ヘッダー下地パネル、Now playing pill、およびボトムドック下地パネルの位置・高さを正確に取得
     const hudEl = document.getElementById('gameHud');
     const nowPlayingPillEl = document.getElementById('nowPlayingPill');
@@ -85,7 +85,7 @@ window.addEventListener('DOMContentLoaded', () => {
         safeTop = Math.max(90, h * 0.16);
       }
       safeTop = Math.min(safeTop, h * 0.28);
-      
+
       if (bottomDockEl && bottomDockEl.offsetParent !== null) {
         const rect = bottomDockEl.getBoundingClientRect();
         if (rect.top > 0) {
@@ -158,7 +158,7 @@ window.addEventListener('DOMContentLoaded', () => {
     hudSettingsBtn: document.getElementById('hudSettingsBtn'),
     nowPlayingPill: document.getElementById('nowPlayingPill'),
     nowPlayingTitle: document.getElementById('nowPlayingTitle'),
-    
+
     // ボトムドック
     bottomDock: document.getElementById('bottomDock'),
     feedKareiBtn: document.getElementById('feedKareiBtn'),
@@ -780,7 +780,7 @@ window.addEventListener('DOMContentLoaded', () => {
       try {
         const existingRaw = localStorage.getItem('hirame_dev_config');
         if (existingRaw && !force) mergedDev = JSON.parse(existingRaw);
-      } catch (e) {}
+      } catch (e) { }
 
       if (bundleRes?.devConfig && (force || !mergedDev || bundleTs >= lastAppliedTs)) {
         mergedDev = { ...(mergedDev || {}), ...bundleRes.devConfig };
@@ -878,12 +878,17 @@ window.addEventListener('DOMContentLoaded', () => {
       }
       if ('serviceWorker' in navigator) {
         const regs = await navigator.serviceWorker.getRegistrations();
-        await Promise.all(regs.map(r => r.update().catch(() => {})));
+        await Promise.all(regs.map(r => r.update().catch(() => { })));
       }
       localStorage.removeItem(APPLIED_SYNC_TS_KEY);
       localStorage.removeItem('hirame_applied_remote_cfg_ts');
-      await syncLatestRemoteState({ force: true, showToast: true });
-      try { sound.init(); sound.playSuccess(1); } catch (e) {}
+      await Promise.all([
+        syncLatestRemoteState({ force: true, showToast: true }),
+        fetchOnlineLeaderboard('yearly', 'all', [], { forceRefresh: true }).catch(() => null)
+      ]);
+      renderLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode, game.getLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode));
+      renderResultRanking(currentResultRankingPeriod, currentResultRankingMode, game.getLeaderboard(currentResultRankingPeriod, currentResultRankingMode));
+      try { sound.init(); sound.playSuccess(1); } catch (e) { }
     } finally {
       if (btn) {
         btn.disabled = false;
@@ -1098,7 +1103,7 @@ window.addEventListener('DOMContentLoaded', () => {
       const decodedJson = decodeURIComponent(atob(syncBgRaw));
       const parsedBg = JSON.parse(decodedJson);
       let curDev = {};
-      try { curDev = JSON.parse(localStorage.getItem('hirame_dev_config') || '{}'); } catch(e){}
+      try { curDev = JSON.parse(localStorage.getItem('hirame_dev_config') || '{}'); } catch (e) { }
       curDev.ambientConfig = parsedBg;
       localStorage.setItem('hirame_dev_config', JSON.stringify(curDev));
       localStorage.setItem('hirame_custom_default_config', JSON.stringify(curDev));
@@ -1268,7 +1273,7 @@ window.addEventListener('DOMContentLoaded', () => {
         dom.nowPlayingPill?.classList.add('pill-hold-ready');
         try {
           if (navigator.vibrate) navigator.vibrate(40);
-        } catch {}
+        } catch { }
       }, holdSec * 1000);
       return;
     }
@@ -1356,13 +1361,16 @@ window.addEventListener('DOMContentLoaded', () => {
 
   dom.openLeaderboardBtn.addEventListener('click', () => {
     sound.playTap();
-    renderLeaderboard();
+    renderLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode, game.getLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode));
     dom.leaderboardModal.classList.remove('hidden');
-    // 開いた瞬間に最新のオンライン世界ランキングを取得して更新
+    // 開いた瞬間に全モードの古いローカル残骸をサーバー最新データで強制クリーンアップしてから再描画
     if (getOnlineRankingApiUrl()) {
-      fetchOnlineLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode).then(() => {
-        renderLeaderboard();
-      }).catch(() => {});
+      Promise.all([
+        fetchOnlineLeaderboard('yearly', 'all', [], { forceRefresh: false }),
+        fetchOnlineLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode, [], { forceRefresh: false })
+      ]).then(() => {
+        renderLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode, game.getLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode));
+      }).catch(() => { });
     }
   });
   dom.closeLeaderboardBtn.addEventListener('click', () => {
@@ -1375,10 +1383,13 @@ window.addEventListener('DOMContentLoaded', () => {
     sound.playTap();
     dom.refreshMainRankingBtn.classList.add('icon-spin');
     if (getOnlineRankingApiUrl()) {
-      fetchOnlineLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode).then(() => {
-        renderLeaderboard();
+      Promise.all([
+        fetchOnlineLeaderboard('yearly', 'all', [], { forceRefresh: true }),
+        fetchOnlineLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode, [], { forceRefresh: true })
+      ]).then(() => {
+        renderLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode, game.getLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode));
       }).catch(() => {
-        renderLeaderboard();
+        renderLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode, game.getLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode));
       }).finally(() => {
         setTimeout(() => dom.refreshMainRankingBtn?.classList.remove('icon-spin'), 600);
       });
@@ -1456,7 +1467,7 @@ window.addEventListener('DOMContentLoaded', () => {
           const merged = game.getLeaderboard(period, mode);
           renderLeaderboard(period, mode, merged);
         }
-      }).catch(() => {});
+      }).catch(() => { });
     }
   }
 
@@ -1469,7 +1480,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const deletedCount = game.deleteLeaderboardEntries(checked);
     // オンライン側にも論理削除を送信
     checked.forEach(id => {
-      deleteScoreFromOnline(id, identity.internal_user_id).catch(() => {});
+      deleteScoreFromOnline(id, identity.internal_user_id).catch(() => { });
     });
     renderLeaderboard();
     renderResultRanking();
@@ -1526,9 +1537,9 @@ window.addEventListener('DOMContentLoaded', () => {
     const buckets = (activeCfg?.buckets && activeCfg.buckets.length > 0)
       ? activeCfg.buckets
       : [
-          { id: 'bucketA', name: t('bucketKarei') || 'カレイ', name_en: 'Karei', name_ko: '가자미', name_zh: '鲽鱼', icon: '🪣' },
-          { id: 'bucketB', name: t('bucketHirame') || 'ヒラメ', name_en: 'Hirame', name_ko: '히라메', name_zh: '牙鲆', icon: '🪣' }
-        ];
+        { id: 'bucketA', name: t('bucketKarei') || 'カレイ', name_en: 'Karei', name_ko: '가자미', name_zh: '鲽鱼', icon: '🪣' },
+        { id: 'bucketB', name: t('bucketHirame') || 'ヒラメ', name_en: 'Hirame', name_ko: '히라메', name_zh: '牙鲆', icon: '🪣' }
+      ];
 
     let visibleBuckets = [];
     if (mode === MODES.KAREI) {
@@ -1548,8 +1559,8 @@ window.addEventListener('DOMContentLoaded', () => {
     }
 
     container.innerHTML = visibleBuckets.map(b => {
-      const isActive = b.id === game.activeBucket || 
-        (game.activeBucket === 'karei' && b.id === 'bucketA') || 
+      const isActive = b.id === game.activeBucket ||
+        (game.activeBucket === 'karei' && b.id === 'bucketA') ||
         (game.activeBucket === 'hirame' && b.id === 'bucketB');
       return `
         <div class="bucket-box ${isActive ? 'active' : ''}" data-bucket-id="${b.id}" id="bucket_${b.id}">
@@ -2001,7 +2012,7 @@ window.addEventListener('DOMContentLoaded', () => {
     let effects = Array.isArray(currentLoreChar.touchEffects) && currentLoreChar.touchEffects.length > 0
       ? currentLoreChar.touchEffects
       : (currentLoreChar.tapEffect ? [currentLoreChar.tapEffect] : ['flee']);
-    
+
     // 後方互換 ('stare' -> 'glare')
     effects = effects.map(e => e === 'stare' ? 'glare' : e);
 
@@ -2010,7 +2021,7 @@ window.addEventListener('DOMContentLoaded', () => {
     loreFishState.animStartTime = performance.now();
 
     if (chosenEffect === 'glare') {
-      try { sound.playTap(); } catch (e) {}
+      try { sound.playTap(); } catch (e) { }
       // 激怒睨目集中キラキラ
       const colors = ['#ef4444', '#facc15', '#ffffff'];
       for (let i = 0; i < 14; i++) {
@@ -2028,7 +2039,7 @@ window.addEventListener('DOMContentLoaded', () => {
         });
       }
     } else if (chosenEffect === 'lucky') {
-      try { sound.playChime ? sound.playChime() : sound.playCatch(); } catch (e) {}
+      try { sound.playChime ? sound.playChime() : sound.playCatch(); } catch (e) { }
       // 幸福光芒 初期スターバースト
       const luckySymbols = ['★', '❤', '♪', '✨'];
       const luckyColors = ['#f43f5e', '#ec4899', '#facc15', '#38bdf8', '#a855f7'];
@@ -2048,7 +2059,7 @@ window.addEventListener('DOMContentLoaded', () => {
         });
       }
     } else if (chosenEffect === 'ink') {
-      try { sound.playMiss ? sound.playMiss() : sound.playTap(); } catch (e) {}
+      try { sound.playMiss ? sound.playMiss() : sound.playTap(); } catch (e) { }
       // スミ吐き初期バースト
       for (let i = 0; i < 12; i++) {
         const ang = Math.random() * Math.PI * 2;
@@ -2067,7 +2078,7 @@ window.addEventListener('DOMContentLoaded', () => {
       }
     } else {
       // 💨 泳逃逃亡
-      try { sound.playTap(); } catch (e) {}
+      try { sound.playTap(); } catch (e) { }
       // 水しぶきスプラッシュ
       for (let i = 0; i < 16; i++) {
         const ang = Math.random() * Math.PI * 2;
@@ -2213,7 +2224,7 @@ window.addEventListener('DOMContentLoaded', () => {
           const merged = game.getLeaderboard(period, mode);
           renderResultRanking(period, mode, merged);
         }
-      }).catch(() => {});
+      }).catch(() => { });
     }
   }
 
@@ -2226,7 +2237,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const deletedCount = game.deleteLeaderboardEntries(checked);
     // オンライン側にも論理削除を送信
     checked.forEach(id => {
-      deleteScoreFromOnline(id, identity.internal_user_id).catch(() => {});
+      deleteScoreFromOnline(id, identity.internal_user_id).catch(() => { });
     });
     renderLeaderboard();
     renderResultRanking();
@@ -2269,7 +2280,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const identity = loadOrCreateUserIdentity();
     const count = game.clearAllMyLeaderboardEntries(identity);
     // オンライン側にも自身の全記録削除を送信
-    deleteScoreFromOnline('*', identity.internal_user_id).catch(() => {});
+    deleteScoreFromOnline('*', identity.internal_user_id).catch(() => { });
     renderLeaderboard();
     renderResultRanking();
     if (dom.resultDeleteStatus) {
@@ -2285,11 +2296,18 @@ window.addEventListener('DOMContentLoaded', () => {
 
   dom.refreshResultRankingBtn?.addEventListener('click', () => {
     sound.playTap();
-    renderResultRanking();
     if (getOnlineRankingApiUrl()) {
-      fetchOnlineLeaderboard(currentResultRankingPeriod, currentResultRankingMode).then(() => {
+      Promise.all([
+        fetchOnlineLeaderboard('yearly', 'all', [], { forceRefresh: true }),
+        fetchOnlineLeaderboard(currentResultRankingPeriod, currentResultRankingMode, [], { forceRefresh: true })
+      ]).then(() => {
+        renderResultRanking(currentResultRankingPeriod, currentResultRankingMode, game.getLeaderboard(currentResultRankingPeriod, currentResultRankingMode));
+        renderLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode, game.getLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode));
+      }).catch(() => {
         renderResultRanking();
-      }).catch(() => {});
+      });
+    } else {
+      renderResultRanking();
     }
     appendLog(dom.rankingIdentityLog, '🔄 ランキング一覧を最新化しました');
 
@@ -2304,7 +2322,7 @@ window.addEventListener('DOMContentLoaded', () => {
       refreshClickCount = 0;
       if (dom.rankingTestSection) {
         dom.rankingTestSection.style.display = 'block';
-        try { sound.playBonusCatch?.() || sound.playCorrect?.(); } catch (e) {}
+        try { sound.playBonusCatch?.() || sound.playCorrect?.(); } catch (e) { }
         appendLog(dom.rankingIdentityLog, '🛠️ [DEBUG] デバッグモードを起動しました');
       }
     }
@@ -2431,7 +2449,7 @@ window.addEventListener('DOMContentLoaded', () => {
       if (getOnlineRankingApiUrl()) {
         fetchOnlineLeaderboard(currentResultRankingPeriod, currentResultRankingMode).then(() => {
           renderResultRanking();
-        }).catch(() => {});
+        }).catch(() => { });
       }
     }
   }
@@ -2448,19 +2466,19 @@ window.addEventListener('DOMContentLoaded', () => {
       0.56667, 0.43333, 0.00000, 0, 0,
       0.55833, 0.44167, 0.00000, 0, 0,
       0.00000, 0.24167, 0.75833, 0, 0,
-      0,       0,       0,       1, 0
+      0, 0, 0, 1, 0
     ],
     deuteranopia: [
       0.62500, 0.37500, 0.00000, 0, 0,
       0.70000, 0.30000, 0.00000, 0, 0,
       0.00000, 0.30000, 0.70000, 0, 0,
-      0,       0,       0,       1, 0
+      0, 0, 0, 1, 0
     ],
     tritanopia: [
       0.95000, 0.05000, 0.00000, 0, 0,
       0.00000, 0.43333, 0.56667, 0, 0,
       0.00000, 0.47500, 0.52500, 0, 0,
-      0,       0,       0,       1, 0
+      0, 0, 0, 1, 0
     ]
   };
 
