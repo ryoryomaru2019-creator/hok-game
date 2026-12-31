@@ -653,7 +653,7 @@ export class GameRenderer {
         if (obj.x > w + 40) obj.x = -40;
 
         ctx.save();
-        ctx.globalAlpha = p.opacity || (p.isWhiteTranslucent ? 0.4 : 0.6);
+        ctx.globalAlpha = p.isWhiteTranslucent ? (p.opacity || 0.45) : 1.0;
 
         if (p.studioModel) {
           ctx.translate(curX, obj.y);

@@ -123,10 +123,18 @@ export const DEFAULT_AMBIENT_TRIGGER = {
 };
 
 export const DEFAULT_AMBIENT_PRESETS = [
-  { id: 'bubbles', name: '🫧 泡', type: 'bubbles', enabled: true, count: 25, speed: 1.0 },
-  { id: 'small_fish', name: '🐟 小魚 (イワシ群)', type: 'small_fish', enabled: true, count: 15, speed: 1.0 },
-  { id: 'halloween_pumpkin', name: '🎃 カボチャ (半透明)', type: 'custom', enabled: true, icon: '🎃', count: 6, speed: 0.5, isWhiteTranslucent: true, opacity: 0.45 },
-  { id: 'halloween_ghost', name: '👻 オバケ (半透明)', type: 'custom', enabled: true, icon: '👻', count: 6, speed: 0.7, isWhiteTranslucent: true, opacity: 0.5 }
+  // デフォルト
+  { id: 'bubbles', name: '泡', type: 'bubbles', category: 'デフォルト', icon: '🫧', enabled: true, count: 25, speed: 1.0 },
+  { id: 'small_fish', name: '小魚 (イワシ群)', type: 'small_fish', category: 'デフォルト', icon: '🐟', enabled: true, count: 15, speed: 1.0 },
+  // ハロウィン
+  { id: 'halloween_pumpkin', name: 'カボチャ (半透明)', type: 'custom', category: 'ハロウィン', enabled: true, icon: '🎃', count: 6, speed: 0.5, isWhiteTranslucent: true, opacity: 0.45 },
+  { id: 'halloween_ghost', name: 'オバケ (半透明)', type: 'custom', category: 'ハロウィン', enabled: true, icon: '👻', count: 6, speed: 0.7, isWhiteTranslucent: true, opacity: 0.5 },
+  // 正月プリセット
+  { id: 'newyear_kadomatsu', name: '門松', type: 'custom', category: '正月プリセット', enabled: false, icon: '🎍', count: 5, speed: 0.45, isWhiteTranslucent: false, opacity: 0.75 },
+  { id: 'newyear_shrimp', name: '海老', type: 'custom', category: '正月プリセット', enabled: false, icon: '🦐', count: 5, speed: 0.65, isWhiteTranslucent: false, opacity: 0.75 },
+  { id: 'newyear_fuji', name: '富士山', type: 'custom', category: '正月プリセット', enabled: false, icon: '🗻', count: 4, speed: 0.35, isWhiteTranslucent: false, opacity: 0.75 },
+  { id: 'newyear_hawk', name: '鷹', type: 'custom', category: '正月プリセット', enabled: false, icon: '🦅', count: 5, speed: 0.75, isWhiteTranslucent: false, opacity: 0.75 },
+  { id: 'newyear_eggplant', name: '茄子', type: 'custom', category: '正月プリセット', enabled: false, icon: '🍆', count: 5, speed: 0.55, isWhiteTranslucent: false, opacity: 0.75 }
 ];
 
 export const DEFAULT_AMBIENT_CONFIG = {

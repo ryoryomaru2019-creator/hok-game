@@ -10108,6 +10108,32 @@ window.addEventListener('DOMContentLoaded', () => {
       }
       if (!Array.isArray(currentConfig.ambientConfig.presets)) {
         currentConfig.ambientConfig.presets = JSON.parse(JSON.stringify(DEFAULT_AMBIENT_PRESETS));
+      } else {
+        // 既存プリセットへカテゴリ自動補完 & 既存の重複絵文字を整理
+        currentConfig.ambientConfig.presets.forEach(p => {
+          if (!p.category) {
+            if (p.id === 'bubbles' || p.id === 'small_fish' || p.type === 'bubbles' || p.type === 'small_fish') {
+              p.category = 'デフォルト';
+            } else if (p.id && p.id.startsWith('halloween_')) {
+              p.category = 'ハロウィン';
+            } else if (p.id && p.id.startsWith('newyear_')) {
+              p.category = '正月プリセット';
+            } else {
+              p.category = 'カスタム';
+            }
+          }
+          if (!p.icon) {
+            if (p.type === 'bubbles') p.icon = '🫧';
+            else if (p.type === 'small_fish') p.icon = '🐟';
+          }
+        });
+        // 新規デフォルトプリセット（正月プリセットなど）が未登録なら自動追加
+        DEFAULT_AMBIENT_PRESETS.forEach(def => {
+          const exists = currentConfig.ambientConfig.presets.some(p => p.id === def.id);
+          if (!exists) {
+            currentConfig.ambientConfig.presets.push(JSON.parse(JSON.stringify(def)));
+          }
+        });
       }
       return currentConfig.ambientConfig;
     }
@@ -10269,45 +10295,110 @@ window.addEventListener('DOMContentLoaded', () => {
       if (inputSmallFish) inputSmallFish.value = sfCount;
       if (valSmallFish) valSmallFish.innerText = (sfCount === 0) ? '🎲 ランダム' : `${sfCount} 匹`;
 
-      // Presets List
+      // Presets List (カテゴリ別グループ表示)
       const presetsList = document.getElementById('adminAmbientPresetsList');
       if (presetsList) {
         presetsList.innerHTML = '';
+        const CATEGORY_ORDER = ['デフォルト', 'ハロウィン', '正月プリセット'];
+        const CATEGORY_META = {
+          'デフォルト': { icon: '🌊', color: '#38bdf8' },
+          'ハロウィン': { icon: '🎃', color: '#fb923c' },
+          '正月プリセット': { icon: '🎍', color: '#facc15' },
+          'カスタム': { icon: '✨', color: '#c084fc' }
+        };
+
+        const grouped = new Map();
         ambCfg.presets.forEach(p => {
-          const row = document.createElement('div');
-          row.className = 'ambient-preset-item';
-          row.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 14px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); border-radius:8px;';
+          const cat = p.category || 'カスタム';
+          if (!grouped.has(cat)) grouped.set(cat, []);
+          grouped.get(cat).push(p);
+        });
 
-          const isCustom = p.type === 'custom' || p.id.startsWith('custom_') || p.id.startsWith('studio_');
-          const isTranslucent = !!p.isWhiteTranslucent;
-          const icon = p.icon || (p.type === 'bubbles' ? '🫧' : p.type === 'small_fish' ? '🐟' : '🎨');
+        const sortedCats = [...grouped.keys()].sort((a, b) => {
+          const ia = CATEGORY_ORDER.indexOf(a);
+          const ib = CATEGORY_ORDER.indexOf(b);
+          if (ia !== -1 && ib !== -1) return ia - ib;
+          if (ia !== -1) return -1;
+          if (ib !== -1) return 1;
+          return a.localeCompare(b, 'ja');
+        });
 
-          row.innerHTML = `
-            <div style="display:flex; align-items:center; gap:10px; min-width:180px;">
-              <input type="checkbox" id="ambPresetToggle_${p.id}" class="amb-preset-active-check" data-id="${p.id}" ${p.enabled ? 'checked' : ''} style="cursor:pointer; width:18px; height:18px;">
-              <label for="ambPresetToggle_${p.id}" style="cursor:pointer; font-weight:700; color:#fff; font-size:14px;">
-                ${icon} ${p.name}
-              </label>
-            </div>
+        sortedCats.forEach(catName => {
+          const items = grouped.get(catName) || [];
+          const meta = CATEGORY_META[catName] || { icon: '📁', color: '#94a3b8' };
+          const activeCount = items.filter(x => x.enabled).length;
+
+          const section = document.createElement('div');
+          section.className = 'ambient-preset-category-group';
+          section.style.cssText = 'display:flex; flex-direction:column; gap:8px; margin-bottom:14px; padding:12px; background:rgba(15,23,42,0.55); border:1px solid rgba(255,255,255,0.1); border-radius:12px;';
+
+          const header = document.createElement('div');
+          header.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding-bottom:6px; border-bottom:1px solid rgba(255,255,255,0.08);';
+          header.innerHTML = `
             <div style="display:flex; align-items:center; gap:8px;">
-              <label style="font-size:12px; color:#cbd5e1;">個数/匹数:</label>
-              <input type="number" min="0" max="100" value="${p.count ?? 5}" data-id="${p.id}" class="amb-preset-count-input admin-number-input" style="width:65px; text-align:center;">
-              <span style="font-size:11px; color:#94a3b8;">${p.count === 0 ? '(🎲ランダム)' : ''}</span>
+              <span style="font-size:16px;">${meta.icon}</span>
+              <span style="font-weight:800; font-size:14px; color:${meta.color};">${catName}</span>
+              <span class="val-pill" style="font-size:11px;">${activeCount}/${items.length} ON</span>
             </div>
             <div style="display:flex; align-items:center; gap:6px;">
-              <button type="button" class="btn-micro amb-preset-translucent-toggle ${isTranslucent ? 'active' : ''}" data-id="${p.id}" title="白系半透明フィルター効果の切替">
-                ${isTranslucent ? '👻 白系半透明: ON' : '🎨 通常カラー'}
-              </button>
-              ${isCustom ? `<button type="button" class="btn-micro btn-danger amb-preset-delete-btn" data-id="${p.id}" title="プリセット削除">🗑️</button>` : ''}
+              <button type="button" class="btn-micro amb-cat-toggle-all" data-cat="${catName}" data-enabled="true" style="font-size:11px;">すべてON</button>
+              <button type="button" class="btn-micro amb-cat-toggle-all" data-cat="${catName}" data-enabled="false" style="font-size:11px;">すべてOFF</button>
             </div>
           `;
-          presetsList.appendChild(row);
+          section.appendChild(header);
+
+          items.forEach(p => {
+            const row = document.createElement('div');
+            row.className = 'ambient-preset-item';
+            row.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:10px 14px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); border-radius:8px;';
+
+            const isCustom = p.type === 'custom' || p.id.startsWith('custom_') || p.id.startsWith('studio_');
+            const isTranslucent = !!p.isWhiteTranslucent;
+            const icon = p.icon || (p.type === 'bubbles' ? '🫧' : p.type === 'small_fish' ? '🐟' : '🎨');
+            const displayName = (p.name || '').trim().startsWith(icon) ? p.name : `${icon} ${p.name}`;
+
+            row.innerHTML = `
+              <div style="display:flex; align-items:center; gap:10px; min-width:160px;">
+                <input type="checkbox" id="ambPresetToggle_${p.id}" class="amb-preset-active-check" data-id="${p.id}" ${p.enabled ? 'checked' : ''} style="cursor:pointer; width:18px; height:18px;">
+                <label for="ambPresetToggle_${p.id}" style="cursor:pointer; font-weight:700; color:#fff; font-size:14px;">
+                  ${displayName}
+                </label>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <label style="font-size:12px; color:#cbd5e1;">個数/匹数:</label>
+                <input type="number" min="0" max="100" value="${p.count ?? 5}" data-id="${p.id}" class="amb-preset-count-input admin-number-input" style="width:65px; text-align:center;">
+                <span style="font-size:11px; color:#94a3b8;">${p.count === 0 ? '(🎲ランダム)' : ''}</span>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <button type="button" class="btn-micro amb-preset-translucent-toggle ${isTranslucent ? 'active' : ''}" data-id="${p.id}" title="半透明フィルター効果のON/OFF切替">
+                  ${isTranslucent ? '👻 半透明: ON' : '🎨 半透明: OFF'}
+                </button>
+                ${isCustom ? `<button type="button" class="btn-micro btn-danger amb-preset-delete-btn" data-id="${p.id}" title="プリセット削除">🗑️</button>` : ''}
+              </div>
+            `;
+            section.appendChild(row);
+          });
+
+          presetsList.appendChild(section);
+        });
+
+        presetsList.querySelectorAll('.amb-cat-toggle-all').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const targetCat = btn.dataset.cat;
+            const nextState = btn.dataset.enabled === 'true';
+            ambCfg.presets.forEach(p => {
+              if ((p.category || 'カスタム') === targetCat) p.enabled = nextState;
+            });
+            renderAmbientManager();
+            saveCurrentConfigToStorage();
+          });
         });
 
         presetsList.querySelectorAll('.amb-preset-active-check').forEach(chk => {
           chk.addEventListener('change', (e) => {
             const p = ambCfg.presets.find(x => x.id === e.target.dataset.id);
             if (p) p.enabled = e.target.checked;
+            renderAmbientManager();
             saveCurrentConfigToStorage();
           });
         });
@@ -10629,13 +10720,15 @@ window.addEventListener('DOMContentLoaded', () => {
     // Add preset
     btnAddPreset?.addEventListener('click', () => {
       const ambCfg = ensureAmbientConfig();
-      const nameVal = prompt('追加する背景演出プリセットの名前を入力してください:', '🎃 ハロウィン・カボチャ');
+      const nameVal = prompt('追加する背景演出プリセットの名前を入力してください:', 'カボチャ');
       if (!nameVal) return;
-      const iconVal = prompt('絵文字アイコンを入力してください (例: 🎃, 👻, 🌟, 🍬):', '🎃') || '✨';
-      const isTranslucent = confirm('白系半透明モード（幽霊・浮遊感）を有効にしますか？\n[OK]: 有効 / [キャンセル]: 通常');
+      const iconVal = prompt('絵文字アイコンを入力してください (例: 🎃, 👻, 🎍, 🌟, 🍬):', '🎃') || '✨';
+      const categoryVal = prompt('カテゴリ名を入力してください (例: デフォルト, ハロウィン, 正月プリセット, カスタム):', 'カスタム') || 'カスタム';
+      const isTranslucent = confirm('半透明モード（幽霊・浮遊感）を有効にしますか？\n[OK]: 有効 / [キャンセル]: 通常');
       ambCfg.presets.push({
         id: `custom_${Date.now()}`,
         name: nameVal,
+        category: categoryVal.trim() || 'カスタム',
         type: 'custom',
         icon: iconVal,
         enabled: true,
