@@ -201,15 +201,26 @@ function queryRankings(mode, period, limit) {
       maxCombo: Number(r[6]) || 0,
       title: String(r[7]),
       played_at: String(playedAtStr),
+      played_time: playedTime,
       date: formatDateRelative(playedTime, now)
     });
   }
 
-  // 同一プレイヤー（internal_user_id）ごとにハイスコア順にグループ化し、ベストスコアを優先
+  // 各モード(karei / hirame / hirai) × プレイヤーごとにハイスコア順（同スコアは最新優先）で上位3件のみ保持
   const playerMap = {};
+  const seenIds = {};
   for (let i = 0; i < validEntries.length; i++) {
     const e = validEntries[i];
-    const key = e.internal_user_id || e.name;
+    if (e.id) {
+      if (seenIds[e.id]) continue;
+      seenIds[e.id] = true;
+    }
+    const cleanName = String(e.name || '').trim();
+    const isAnon = !cleanName || cleanName === '名無し' || cleanName === 'Anonymous';
+    const userKey = isAnon
+      ? ('anon:' + String(e.internal_user_id || e.tag || e.id || 'unknown'))
+      : ('name:' + cleanName.toLowerCase());
+    const key = String(e.mode || 'karei') + '::' + userKey;
     if (!playerMap[key]) playerMap[key] = [];
     playerMap[key].push(e);
   }
@@ -217,12 +228,20 @@ function queryRankings(mode, period, limit) {
   const result = [];
   Object.keys(playerMap).forEach(key => {
     const list = playerMap[key];
-    list.sort((a, b) => b.score - a.score || b.maxCombo - a.maxCombo);
-    // 1人あたり最大3件までランキングに掲載
-    result.push(...list.slice(0, 3));
+    list.sort((a, b) => b.score - a.score || (b.played_time || 0) - (a.played_time || 0));
+    const seenScores = {};
+    const deduped = [];
+    for (let i = 0; i < list.length; i++) {
+      const s = String(list[i].score);
+      if (seenScores[s]) continue;
+      seenScores[s] = true;
+      deduped.push(list[i]);
+    }
+    // 各モード×1人あたり最大3件までランキングに掲載
+    result.push(...deduped.slice(0, 3));
   });
 
-  result.sort((a, b) => b.score - a.score || b.maxCombo - a.maxCombo);
+  result.sort((a, b) => b.score - a.score || (b.played_time || 0) - (a.played_time || 0));
   return result.slice(0, limit);
 }
 
