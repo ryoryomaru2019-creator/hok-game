@@ -6306,34 +6306,65 @@ window.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    // ファイルアップロードからBGM追加
-    adminBgmFilePicker.addEventListener('change', (e) => {
+    // ファイルアップロードからBGM追加 (IndexedDB保存でlocalStorage 5MB上限を回避)
+    let pendingBgmFile = null;
+
+    adminBgmFilePicker?.addEventListener('change', (e) => {
       const file = e.target.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        const dataUrl = ev.target?.result;
-        const cleanTitle = file.name.replace(/\.[^/.]+$/, "");
+      if (!file) {
+        pendingBgmFile = null;
+        return;
+      }
+      pendingBgmFile = file;
+      const cleanTitle = file.name.replace(/\.[^/.]+$/, "");
+      if (adminAddBgmTitle) {
         adminAddBgmTitle.value = cleanTitle;
-        adminAddBgmSrc.value = dataUrl;
-      };
-      reader.readAsDataURL(file);
+      }
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
+      if (adminAddBgmSrc) {
+        adminAddBgmSrc.value = `📁 ${file.name} (${sizeMb} MB)`;
+      }
+    });
+
+    // URL欄を手入力したらファイル選択状態を解除
+    adminAddBgmSrc?.addEventListener('input', () => {
+      if (pendingBgmFile) {
+        pendingBgmFile = null;
+        if (adminBgmFilePicker) adminBgmFilePicker.value = '';
+      }
     });
 
     // 楽曲追加ボタン
-    adminAddBgmBtn.addEventListener('click', () => {
+    adminAddBgmBtn?.addEventListener('click', async () => {
       const title = adminAddBgmTitle.value.trim();
       const src = adminAddBgmSrc.value.trim();
-      if (!title || !src) {
+      if (!title || (!pendingBgmFile && !src)) {
         alert('曲名と音声ファイル(URLまたはファイル選択)を入力してください');
         return;
       }
-      sound.addTrack({ title, src });
-      adminAddBgmTitle.value = '';
-      adminAddBgmSrc.value = '';
-      adminBgmFilePicker.value = '';
-      renderPlaylistItems();
-      if (adminChannel) adminChannel.postMessage({ type: 'UPDATE_BGM_PLAYLIST', playlist: sound.getPlaylist() });
+
+      const prevBtnText = adminAddBgmBtn.innerText;
+      adminAddBgmBtn.disabled = true;
+      adminAddBgmBtn.innerText = '追加中...';
+      try {
+        if (pendingBgmFile) {
+          await sound.addTrackFromFile(pendingBgmFile, title);
+        } else {
+          sound.addTrack({ title, src });
+        }
+        pendingBgmFile = null;
+        adminAddBgmTitle.value = '';
+        adminAddBgmSrc.value = '';
+        if (adminBgmFilePicker) adminBgmFilePicker.value = '';
+        renderPlaylistItems();
+        if (adminChannel) adminChannel.postMessage({ type: 'UPDATE_BGM_PLAYLIST', playlist: sound.getPlaylist() });
+      } catch (err) {
+        console.error('Failed to add BGM track:', err);
+        alert(`BGMの追加に失敗しました: ${err?.message || err}`);
+      } finally {
+        adminAddBgmBtn.disabled = false;
+        adminAddBgmBtn.innerText = prevBtnText;
+      }
     });
 
     // 初期3曲にリセット

@@ -16,6 +16,122 @@ export function resolveAssetPath(src) {
   return src;
 }
 
+function formatPlayableSrc(src) {
+  if (typeof src !== 'string') return '';
+  if (src.startsWith('data:') || src.startsWith('blob:')) {
+    return src;
+  }
+  return encodeURI(resolveAssetPath(src));
+}
+
+// ===== IndexedDB カスタムBGM音声ストア (localStorage 5MB上限回避) =====
+const BGM_DB_NAME = 'hirame_bgm_db';
+const BGM_DB_STORE = 'tracks';
+const bgmObjectUrlCache = new Map();
+
+function openBgmDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB is not available'));
+      return;
+    }
+    const req = indexedDB.open(BGM_DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(BGM_DB_STORE)) {
+        db.createObjectStore(BGM_DB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('Failed to open BGM DB'));
+  });
+}
+
+async function saveBgmBlob(id, blob) {
+  const db = await openBgmDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(BGM_DB_STORE, 'readwrite');
+    tx.objectStore(BGM_DB_STORE).put(blob, id);
+    tx.oncomplete = () => {
+      db.close();
+      if (bgmObjectUrlCache.has(id)) {
+        try { URL.revokeObjectURL(bgmObjectUrlCache.get(id)); } catch (e) {}
+        bgmObjectUrlCache.delete(id);
+      }
+      resolve(true);
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error || new Error('Failed to save BGM blob'));
+    };
+  });
+}
+
+async function loadBgmBlob(id) {
+  const db = await openBgmDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(BGM_DB_STORE, 'readonly');
+    const req = tx.objectStore(BGM_DB_STORE).get(id);
+    req.onsuccess = () => {
+      db.close();
+      resolve(req.result || null);
+    };
+    req.onerror = () => {
+      db.close();
+      reject(req.error || new Error('Failed to load BGM blob'));
+    };
+  });
+}
+
+async function deleteBgmBlob(id) {
+  if (bgmObjectUrlCache.has(id)) {
+    try { URL.revokeObjectURL(bgmObjectUrlCache.get(id)); } catch (e) {}
+    bgmObjectUrlCache.delete(id);
+  }
+  try {
+    const db = await openBgmDb();
+    await new Promise((resolve) => {
+      const tx = db.transaction(BGM_DB_STORE, 'readwrite');
+      tx.objectStore(BGM_DB_STORE).delete(id);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); resolve(); };
+    });
+  } catch (e) {
+    console.warn('Failed to delete BGM blob:', e);
+  }
+}
+
+async function resolveTrackPlayableUrl(src) {
+  if (typeof src !== 'string' || !src) return '';
+  if (src.startsWith('idb:')) {
+    const id = src.slice(4);
+    if (bgmObjectUrlCache.has(id)) {
+      return bgmObjectUrlCache.get(id);
+    }
+    try {
+      const blob = await loadBgmBlob(id);
+      if (!blob) return '';
+      const url = URL.createObjectURL(blob);
+      bgmObjectUrlCache.set(id, url);
+      return url;
+    } catch (e) {
+      console.warn('Failed to resolve IndexedDB BGM:', e);
+      return '';
+    }
+  }
+  return formatPlayableSrc(src);
+}
+
+function savePlaylistSafe() {
+  try {
+    localStorage.setItem('hirame_bgm_playlist', JSON.stringify(BGM_PLAYLIST));
+    return { ok: true };
+  } catch (e) {
+    console.warn('Failed to save BGM playlist to localStorage:', e);
+    return { ok: false, error: e };
+  }
+}
+
 function loadStoredPlaylist() {
   try {
     const saved = localStorage.getItem('hirame_bgm_playlist');
@@ -283,31 +399,70 @@ class SoundSystem {
       this.bgmFadeInterval = null;
     }
 
-    this.bgmAudio.src = encodeURI(resolveAssetPath(track.src));
-    if (fromStart) {
-      this.bgmAudio.currentTime = 0;
-    }
-
-    if (fadeIn) {
-      // 0からフェードイン (iOS Safari対策でmutedも設定)
-      this.bgmAudio.muted = (this.masterMuted || this.bgmMuted);
-      try { this.bgmAudio.volume = 0; } catch (e) {}
-      this.bgmAudio.play().catch(e => console.log("BGM play prevented:", e));
-      const stepMs = 50;
-      const totalSteps = Math.max(1, Math.floor((fadeDuration * 1000) / stepMs));
-      let step = 0;
-      this.bgmFadeInterval = setInterval(() => {
-        step++;
-        const factor = Math.min(1.0, step / totalSteps);
-        this.applyBgmVolume(factor);
-        if (step >= totalSteps) {
-          clearInterval(this.bgmFadeInterval);
-          this.bgmFadeInterval = null;
+    const srcStr = track.src || '';
+    const isIdb = srcStr.startsWith('idb:');
+    if (isIdb) {
+      const trackId = srcStr.slice(4);
+      const cached = bgmObjectUrlCache.get(trackId);
+      if (cached) {
+        this.bgmAudio.src = cached;
+        if (fromStart) this.bgmAudio.currentTime = 0;
+        if (fadeIn) {
+          this.bgmAudio.muted = (this.masterMuted || this.bgmMuted);
+          try { this.bgmAudio.volume = 0; } catch (e) {}
+          this.bgmAudio.play().catch(e => console.log("BGM play prevented:", e));
+          const stepMs = 50;
+          const totalSteps = Math.max(1, Math.floor((fadeDuration * 1000) / stepMs));
+          let step = 0;
+          this.bgmFadeInterval = setInterval(() => {
+            step++;
+            const factor = Math.min(1.0, step / totalSteps);
+            this.applyBgmVolume(factor);
+            if (step >= totalSteps) {
+              clearInterval(this.bgmFadeInterval);
+              this.bgmFadeInterval = null;
+            }
+          }, stepMs);
+        } else {
+          this.applyBgmVolume();
+          this.bgmAudio.play().catch(e => console.log("BGM play prevented:", e));
         }
-      }, stepMs);
+      } else {
+        resolveTrackPlayableUrl(srcStr).then((url) => {
+          if (!url || this.getCurrentTrack() !== track || !this.bgmAudio) return;
+          this.bgmAudio.src = url;
+          if (fromStart) this.bgmAudio.currentTime = 0;
+          this.applyBgmVolume();
+          this.bgmAudio.play().catch(e => console.log("BGM play prevented:", e));
+        });
+      }
     } else {
-      this.applyBgmVolume();
-      this.bgmAudio.play().catch(e => console.log("BGM play prevented:", e));
+      this.bgmAudio.src = formatPlayableSrc(srcStr);
+      if (fromStart) {
+        this.bgmAudio.currentTime = 0;
+      }
+
+      if (fadeIn) {
+        // 0からフェードイン (iOS Safari対策でmutedも設定)
+        this.bgmAudio.muted = (this.masterMuted || this.bgmMuted);
+        try { this.bgmAudio.volume = 0; } catch (e) {}
+        this.bgmAudio.play().catch(e => console.log("BGM play prevented:", e));
+        const stepMs = 50;
+        const totalSteps = Math.max(1, Math.floor((fadeDuration * 1000) / stepMs));
+        let step = 0;
+        this.bgmFadeInterval = setInterval(() => {
+          step++;
+          const factor = Math.min(1.0, step / totalSteps);
+          this.applyBgmVolume(factor);
+          if (step >= totalSteps) {
+            clearInterval(this.bgmFadeInterval);
+            this.bgmFadeInterval = null;
+          }
+        }, stepMs);
+      } else {
+        this.applyBgmVolume();
+        this.bgmAudio.play().catch(e => console.log("BGM play prevented:", e));
+      }
     }
 
     if (this.onTrackChange) this.onTrackChange(track);
@@ -424,7 +579,10 @@ class SoundSystem {
     this.currentTrackIndex = idx;
     if (this.onTrackChange) this.onTrackChange(track);
 
-    const audio = new Audio(encodeURI(resolveAssetPath(track.src)));
+    const initialSrc = track.src.startsWith('idb:')
+      ? (bgmObjectUrlCache.get(track.src.slice(4)) || '')
+      : formatPlayableSrc(track.src);
+    const audio = new Audio(initialSrc);
     this.auditionAudio = audio;
     this.previewAudio = audio; // 後方互換
 
@@ -438,9 +596,19 @@ class SoundSystem {
     }
 
     // ユーザー操作の同期コールスタックで直ちに再生開始（モバイルブラウザ等のAutoplayポリシー対応）
-    audio.play().catch(e => {
-      console.warn("Audition play prevented or blocked:", e);
-    });
+    if (initialSrc) {
+      audio.play().catch(e => {
+        console.warn("Audition play prevented or blocked:", e);
+      });
+    } else if (track.src.startsWith('idb:')) {
+      resolveTrackPlayableUrl(track.src).then((url) => {
+        if (!url || this.auditionAudio !== audio) return;
+        audio.src = url;
+        audio.play().catch(e => {
+          console.warn("Audition play prevented or blocked:", e);
+        });
+      });
+    }
 
     // メタデータ読み込み時にランダム位置へシーク
     let hasSeeked = false;
@@ -599,7 +767,7 @@ class SoundSystem {
     if (!Array.isArray(newList) || newList.length === 0) return;
     BGM_PLAYLIST.length = 0;
     BGM_PLAYLIST.push(...newList);
-    localStorage.setItem('hirame_bgm_playlist', JSON.stringify(BGM_PLAYLIST));
+    savePlaylistSafe();
     if (this.currentTrackIndex >= BGM_PLAYLIST.length) {
       this.currentTrackIndex = 0;
     }
@@ -615,7 +783,7 @@ class SoundSystem {
       } else {
         BGM_PLAYLIST[index].enabled = !!enabled;
       }
-      localStorage.setItem('hirame_bgm_playlist', JSON.stringify(BGM_PLAYLIST));
+      savePlaylistSafe();
       return BGM_PLAYLIST[index].enabled;
     }
     return false;
@@ -625,7 +793,7 @@ class SoundSystem {
     if (index >= 0 && index < BGM_PLAYLIST.length) {
       const parsed = parseInt(weight, 10);
       BGM_PLAYLIST[index].weight = Math.max(1, Math.min(100, isNaN(parsed) ? 20 : parsed));
-      localStorage.setItem('hirame_bgm_playlist', JSON.stringify(BGM_PLAYLIST));
+      savePlaylistSafe();
       return BGM_PLAYLIST[index].weight;
     }
     return null;
@@ -641,8 +809,39 @@ class SoundSystem {
       weight: typeof track.weight === 'number' && track.weight > 0 ? track.weight : 20
     };
     BGM_PLAYLIST.push(newTrack);
-    localStorage.setItem('hirame_bgm_playlist', JSON.stringify(BGM_PLAYLIST));
+    const saved = savePlaylistSafe();
+    if (!saved.ok) {
+      BGM_PLAYLIST.pop();
+      const err = saved.error || new Error('プレイリストの保存に失敗しました');
+      throw err;
+    }
     return newTrack;
+  }
+
+  async addTrackFromFile(file, title) {
+    if (!file) throw new Error('音声ファイルが選択されていません');
+    const id = `custom_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`;
+    await saveBgmBlob(id, file);
+    try {
+      const newTrack = {
+        id,
+        title: title || file.name.replace(/\.[^/.]+$/, '') || '新規楽曲',
+        src: `idb:${id}`,
+        enabled: true,
+        weight: 20
+      };
+      BGM_PLAYLIST.push(newTrack);
+      const saved = savePlaylistSafe();
+      if (!saved.ok) {
+        BGM_PLAYLIST.pop();
+        await deleteBgmBlob(id);
+        throw saved.error || new Error('プレイリストの保存に失敗しました');
+      }
+      return newTrack;
+    } catch (e) {
+      await deleteBgmBlob(id);
+      throw e;
+    }
   }
 
   removeTrack(index) {
@@ -652,8 +851,11 @@ class SoundSystem {
     if (index >= 0 && index < BGM_PLAYLIST.length) {
       const isCurrent = this.currentTrackIndex === index;
       const wasPlaying = this.isPlaying();
-      BGM_PLAYLIST.splice(index, 1);
-      localStorage.setItem('hirame_bgm_playlist', JSON.stringify(BGM_PLAYLIST));
+      const [removed] = BGM_PLAYLIST.splice(index, 1);
+      savePlaylistSafe();
+      if (removed?.src && removed.src.startsWith('idb:')) {
+        deleteBgmBlob(removed.src.slice(4));
+      }
       if (isCurrent) {
         this.currentTrackIndex = Math.min(this.currentTrackIndex, BGM_PLAYLIST.length - 1);
         if (wasPlaying) {
@@ -671,7 +873,7 @@ class SoundSystem {
     if (fromIndex < 0 || fromIndex >= BGM_PLAYLIST.length || toIndex < 0 || toIndex >= BGM_PLAYLIST.length) return;
     const [moved] = BGM_PLAYLIST.splice(fromIndex, 1);
     BGM_PLAYLIST.splice(toIndex, 0, moved);
-    localStorage.setItem('hirame_bgm_playlist', JSON.stringify(BGM_PLAYLIST));
+    savePlaylistSafe();
     if (this.currentTrackIndex === fromIndex) {
       this.currentTrackIndex = toIndex;
     } else if (fromIndex < this.currentTrackIndex && toIndex >= this.currentTrackIndex) {
@@ -682,9 +884,14 @@ class SoundSystem {
   }
 
   resetPlaylist() {
+    BGM_PLAYLIST.forEach(t => {
+      if (t?.src && t.src.startsWith('idb:')) {
+        deleteBgmBlob(t.src.slice(4));
+      }
+    });
     BGM_PLAYLIST.length = 0;
     BGM_PLAYLIST.push(...DEFAULT_BGM_PLAYLIST.map(t => ({ ...t })));
-    localStorage.setItem('hirame_bgm_playlist', JSON.stringify(BGM_PLAYLIST));
+    savePlaylistSafe();
     this.currentTrackIndex = 0;
     if (this.isPlaying()) {
       this.startBGM(0);
