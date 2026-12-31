@@ -120,17 +120,30 @@ export function enforceTop3PerUserPerMode(list, maxPerUserMode = 3) {
   if (!Array.isArray(list)) return { kept: [], removed: [] };
 
   const groups = new Map();
+  const seenIds = new Set();
+  const removed = [];
   for (const item of list) {
     if (!item || typeof Number(item.score) !== 'number' || Number(item.score) <= 0) continue;
+    if (item.id) {
+      if (seenIds.has(item.id)) {
+        removed.push(item);
+        continue;
+      }
+      seenIds.add(item.id);
+    }
     const modeKey = (item.mode || 'karei').toString().trim().toLowerCase();
-    const userKey = (item.internal_user_id || item.name || 'anonymous').toString().trim();
+    const cleanName = (item.name || '').toString().trim();
+    const isAnonymous = !cleanName || cleanName === '名無し' || cleanName === 'Anonymous';
+    // 名前付きユーザーは同一プレイヤーとしてモード別に上位3件へ集約（匿名ユーザーはID/タグ単位で区別）
+    const userKey = isAnonymous
+      ? `anon:${(item.internal_user_id || item.tag || item.id || 'unknown').toString().trim()}`
+      : `name:${cleanName.toLowerCase()}`;
     const groupKey = `${modeKey}::${userKey}`;
     if (!groups.has(groupKey)) groups.set(groupKey, []);
     groups.get(groupKey).push(item);
   }
 
   const kept = [];
-  const removed = [];
 
   for (const items of groups.values()) {
     // スコア降順、同スコアなら最新日時(played_at / timestamp)降順
