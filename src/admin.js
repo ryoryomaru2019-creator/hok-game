@@ -8792,21 +8792,30 @@ window.addEventListener('DOMContentLoaded', () => {
         if (!confirmed) return;
       }
 
-      const idsToDelete = removed.map(x => x.id).filter(Boolean);
+      const keptIds = new Set(kept.map(x => x.id).filter(Boolean));
+      const safeToDelete = [];
+      const seenDelIds = new Set();
+      for (const item of removed) {
+        if (item?.id && !keptIds.has(item.id) && !seenDelIds.has(item.id)) {
+          seenDelIds.add(item.id);
+          safeToDelete.push(item);
+        }
+      }
+      const idsToDelete = safeToDelete.map(x => x.id);
       addDeletedRankingIds(idsToDelete);
       saveStoredLeaderboard(kept);
       renderRankingTable();
 
       setRankingSyncStatus(`<span style="color:#38bdf8;">🔄 超過分 ${idsToDelete.length}件 をオンライン世界ランキングから削除中...</span>`);
       const results = await Promise.all(
-        removed.map(item =>
+        safeToDelete.map(item =>
           item?.id && !String(item.id).startsWith('mock_')
             ? deleteScoreFromOnline(item.id, item.internal_user_id || '')
             : Promise.resolve(true)
         )
       );
       const okCount = results.filter(Boolean).length;
-      setRankingSyncStatus(`<span style="color:#22c55e;">✅ 上位3件への整理完了！（削除: ${removed.length}件 / オンライン反映: ${okCount}/${removed.length}件）</span>`);
+      setRankingSyncStatus(`<span style="color:#22c55e;">✅ 上位3件への整理完了！（削除: ${idsToDelete.length}件 / オンライン反映: ${okCount}/${idsToDelete.length}件）</span>`);
       try { sound.init(); sound.playSuccess(1); } catch (e) { }
     }
 
