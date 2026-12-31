@@ -8,7 +8,7 @@ import { t } from './i18n.js';
 import confetti from 'canvas-confetti';
 import { verifyCredentials, isAuthenticated, setAuthenticated, logout, recordLoginLog, getLoginLogs, clearLoginLogs } from './auth.js';
 import { trackEvent } from './analytics.js';
-import { getOnlineRankingApiUrl, setOnlineRankingApiUrl, testOnlineRankingConnection, migrateLocalScoresToOnline, deleteScoreFromOnline, fetchOnlineLeaderboard, addDeletedRankingIds, getDeletedRankingIds, enforceTop3PerUserPerMode } from './ranking_api.js';
+import { getOnlineRankingApiUrl, setOnlineRankingApiUrl, testOnlineRankingConnection, migrateLocalScoresToOnline, deleteScoreFromOnline, fetchOnlineLeaderboard, addDeletedRankingIds, getDeletedRankingIds, enforceTop3PerUserPerMode, saveLiveConfigToOnline, fetchLiveConfigFromOnline } from './ranking_api.js';
 
 const DEFAULT_CONFIG = {
   onlineRankingApiUrl: 'https://script.google.com/macros/s/AKfycbzER9ZtozR_YyLvtStJ_KXhkyJxqiXsJjRLDZYieXfGbK-ZKefpQQqQTT_mUMe44mHHtg/exec',
@@ -2295,6 +2295,33 @@ window.addEventListener('DOMContentLoaded', () => {
     try { sound.init(); sound.playSuccess(1); } catch (e) { }
   });
 
+  // ===== スマホ・他端末へのリアルタイムクラウド設定配信ヘルパー (GAS LiveConfig連動) =====
+  let livePublishTimer = null;
+  function publishLiveConfigNow() {
+    if (livePublishTimer) {
+      clearTimeout(livePublishTimer);
+      livePublishTimer = null;
+    }
+    const ts = Date.now();
+    currentConfig.updatedAt = ts;
+    try {
+      localStorage.setItem('hirame_dev_config', JSON.stringify(currentConfig));
+    } catch (e) {}
+    saveLiveConfigToOnline({
+      devConfig: currentConfig,
+      bgmPlaylist: sound.getPlaylist(),
+      updatedAt: ts
+    }).catch(() => {});
+  }
+
+  function scheduleLiveCloudPublish(delayMs = 800) {
+    if (livePublishTimer) clearTimeout(livePublishTimer);
+    livePublishTimer = setTimeout(() => {
+      livePublishTimer = null;
+      publishLiveConfigNow();
+    }, delayMs);
+  }
+
   // ===== 「現在の設定をセット」ボタン (ヘッダー ＆ マトリクス一覧モーダル内) =====
   function commitAllSettingsToGame(sourceBtn) {
     currentConfig.updatedAt = Date.now();
@@ -2308,6 +2335,7 @@ window.addEventListener('DOMContentLoaded', () => {
         alert('⚠️ ブラウザのストレージ容量上限を超えました。背景画像などの容量が大きすぎる可能性があります。軽量な画像を再選択してください。');
       }
     }
+    publishLiveConfigNow();
     if (adminChannel) {
       try {
         adminChannel.postMessage({ type: 'UPDATE_DEV_CONFIG', config: currentConfig, timestamp: Date.now() });
@@ -3560,10 +3588,12 @@ window.addEventListener('DOMContentLoaded', () => {
 
   // 「セット」ボタン：ゲーム本体に即座に通知＆永続化
   applySimBtn?.addEventListener('click', () => {
+    currentConfig.updatedAt = Date.now();
     localStorage.setItem('hirame_dev_config', JSON.stringify(currentConfig));
     if (adminChannel) {
-      adminChannel.postMessage({ type: 'UPDATE_DEV_CONFIG', config: currentConfig, timestamp: Date.now() });
+      adminChannel.postMessage({ type: 'UPDATE_DEV_CONFIG', config: currentConfig, timestamp: currentConfig.updatedAt });
     }
+    scheduleLiveCloudPublish(800);
     try {
       sound.init();
       sound.playSuccess();
@@ -3586,10 +3616,12 @@ window.addEventListener('DOMContentLoaded', () => {
   btnSaveAsDefault?.addEventListener('click', () => {
     saveCurrentConfigToStorage();
     localStorage.setItem('hirame_custom_default_config', JSON.stringify(currentConfig));
+    currentConfig.updatedAt = Date.now();
     localStorage.setItem('hirame_dev_config', JSON.stringify(currentConfig));
     if (adminChannel) {
-      adminChannel.postMessage({ type: 'UPDATE_DEV_CONFIG', config: currentConfig, timestamp: Date.now() });
+      adminChannel.postMessage({ type: 'UPDATE_DEV_CONFIG', config: currentConfig, timestamp: currentConfig.updatedAt });
     }
+    scheduleLiveCloudPublish(800);
     try {
       sound.init();
       sound.playSuccess();
@@ -3646,10 +3678,12 @@ window.addEventListener('DOMContentLoaded', () => {
     renderTitleTiers();
     updateXShareUI();
     syncChaosFeverUI();
+    currentConfig.updatedAt = Date.now();
     localStorage.setItem('hirame_dev_config', JSON.stringify(currentConfig));
     if (adminChannel) {
-      adminChannel.postMessage({ type: 'UPDATE_DEV_CONFIG', config: currentConfig, timestamp: Date.now() });
+      adminChannel.postMessage({ type: 'UPDATE_DEV_CONFIG', config: currentConfig, timestamp: currentConfig.updatedAt });
     }
+    scheduleLiveCloudPublish(800);
     syncStatusBadge.innerText = customDefault ? '🔄 カスタムデフォルトに復元' : '🔄 初期設定にリセット';
   });
 
@@ -3668,10 +3702,12 @@ window.addEventListener('DOMContentLoaded', () => {
       }
     }
 
+    currentConfig.updatedAt = Date.now();
     localStorage.setItem('hirame_dev_config', JSON.stringify(currentConfig));
     if (adminChannel) {
-      adminChannel.postMessage({ type: 'UPDATE_DEV_CONFIG', config: currentConfig, timestamp: Date.now() });
+      adminChannel.postMessage({ type: 'UPDATE_DEV_CONFIG', config: currentConfig, timestamp: currentConfig.updatedAt });
     }
+    scheduleLiveCloudPublish(800);
 
     // マトリクスモーダルが開いている場合、セル編集中でなければマトリクス一覧も最新化
     if (configMatrixModal && !configMatrixModal.classList.contains('hidden')) {
@@ -6250,12 +6286,19 @@ window.addEventListener('DOMContentLoaded', () => {
           </div>
         `;
 
+    function broadcastAndPublishPlaylist() {
+      if (adminChannel) {
+        adminChannel.postMessage({ type: 'UPDATE_BGM_PLAYLIST', playlist: sound.getPlaylist() });
+      }
+      scheduleLiveCloudPublish(400);
+    }
+
         // 有効/無効チェックボックス切り替え
         const enableCheckbox = itemEl.querySelector('.track-enable-checkbox');
         enableCheckbox.addEventListener('change', (e) => {
           sound.toggleTrackEnabled(idx, e.target.checked);
           renderPlaylistItems();
-          if (adminChannel) adminChannel.postMessage({ type: 'UPDATE_BGM_PLAYLIST', playlist: sound.getPlaylist() });
+          broadcastAndPublishPlaylist();
         });
 
         // 割合 (weight) 入力
@@ -6263,7 +6306,7 @@ window.addEventListener('DOMContentLoaded', () => {
         weightInput.addEventListener('change', (e) => {
           sound.setTrackWeight(idx, e.target.value);
           renderPlaylistItems();
-          if (adminChannel) adminChannel.postMessage({ type: 'UPDATE_BGM_PLAYLIST', playlist: sound.getPlaylist() });
+          broadcastAndPublishPlaylist();
         });
 
         // 再生/停止
@@ -6283,7 +6326,7 @@ window.addEventListener('DOMContentLoaded', () => {
         upBtn.addEventListener('click', () => {
           sound.reorderTrack(idx, idx - 1);
           renderPlaylistItems();
-          if (adminChannel) adminChannel.postMessage({ type: 'UPDATE_BGM_PLAYLIST', playlist: sound.getPlaylist() });
+          broadcastAndPublishPlaylist();
         });
 
         // 下へ移動
@@ -6291,7 +6334,7 @@ window.addEventListener('DOMContentLoaded', () => {
         downBtn.addEventListener('click', () => {
           sound.reorderTrack(idx, idx + 1);
           renderPlaylistItems();
-          if (adminChannel) adminChannel.postMessage({ type: 'UPDATE_BGM_PLAYLIST', playlist: sound.getPlaylist() });
+          broadcastAndPublishPlaylist();
         });
 
         // 削除
@@ -6300,7 +6343,7 @@ window.addEventListener('DOMContentLoaded', () => {
           if (confirm(`「${track.title}」をプレイリストから削除しますか？`)) {
             sound.removeTrack(idx);
             renderPlaylistItems();
-            if (adminChannel) adminChannel.postMessage({ type: 'UPDATE_BGM_PLAYLIST', playlist: sound.getPlaylist() });
+            broadcastAndPublishPlaylist();
           }
         });
 
@@ -6343,6 +6386,7 @@ window.addEventListener('DOMContentLoaded', () => {
               sound.addTrackFromLibrary(track.id);
               renderPlaylistItems();
               if (adminChannel) adminChannel.postMessage({ type: 'UPDATE_BGM_PLAYLIST', playlist: sound.getPlaylist() });
+              scheduleLiveCloudPublish(400);
             } catch (err) {
               console.error('Failed to add track from server library:', err);
               alert(`ライブラリからの追加に失敗しました: ${err?.message || err}`);
@@ -6405,6 +6449,7 @@ window.addEventListener('DOMContentLoaded', () => {
         if (adminBgmFilePicker) adminBgmFilePicker.value = '';
         renderPlaylistItems();
         if (adminChannel) adminChannel.postMessage({ type: 'UPDATE_BGM_PLAYLIST', playlist: sound.getPlaylist() });
+        scheduleLiveCloudPublish(400);
       } catch (err) {
         console.error('Failed to add BGM track:', err);
         alert(`BGMの追加に失敗しました: ${err?.message || err}`);
@@ -6420,6 +6465,7 @@ window.addEventListener('DOMContentLoaded', () => {
         sound.resetPlaylist();
         renderPlaylistItems();
         if (adminChannel) adminChannel.postMessage({ type: 'UPDATE_BGM_PLAYLIST', playlist: sound.getPlaylist() });
+        scheduleLiveCloudPublish(400);
       }
     });
 

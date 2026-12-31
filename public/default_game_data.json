@@ -1,7 +1,7 @@
 {
   "version": "2.0",
   "type": "HOK_COMPLETE_GAME_DATA",
-  "exportedAt": "2026-10-28T03:44:21.127Z",
+  "exportedAt": "2026-12-31T06:44:55.093Z",
   "devConfig": {
     "targetFishCount": 15,
     "minTargetThreshold": 3,
@@ -1277,42 +1277,107 @@
       "presets": [
         {
           "id": "bubbles",
-          "name": "🫧 泡",
+          "name": "泡",
           "type": "bubbles",
+          "category": "デフォルト",
+          "icon": "🫧",
           "enabled": true,
-          "count": 30,
+          "count": 25,
           "speed": 1
         },
         {
           "id": "small_fish",
-          "name": "🐟 小魚 (イワシ群)",
+          "name": "小魚 (イワシ群)",
           "type": "small_fish",
+          "category": "デフォルト",
+          "icon": "🐟",
           "enabled": true,
           "count": 15,
-          "speed": 1,
-          "isWhiteTranslucent": false
+          "speed": 1
         },
         {
           "id": "halloween_pumpkin",
-          "name": "🎃 カボチャ (半透明)",
+          "name": "カボチャ (半透明)",
           "type": "custom",
+          "category": "ハロウィン",
           "enabled": true,
           "icon": "🎃",
-          "count": 5,
+          "count": 6,
           "speed": 0.5,
-          "isWhiteTranslucent": false,
-          "opacity": 0.4
+          "isWhiteTranslucent": true,
+          "opacity": 0.45
         },
         {
           "id": "halloween_ghost",
-          "name": "👻 オバケ (半透明)",
+          "name": "オバケ (半透明)",
           "type": "custom",
+          "category": "ハロウィン",
           "enabled": true,
           "icon": "👻",
-          "count": 5,
+          "count": 6,
           "speed": 0.7,
+          "isWhiteTranslucent": true,
+          "opacity": 0.5
+        },
+        {
+          "id": "newyear_kadomatsu",
+          "name": "門松",
+          "type": "custom",
+          "category": "正月プリセット",
+          "enabled": false,
+          "icon": "🎍",
+          "count": 5,
+          "speed": 0.45,
           "isWhiteTranslucent": false,
-          "opacity": 0.45
+          "opacity": 0.75
+        },
+        {
+          "id": "newyear_shrimp",
+          "name": "海老",
+          "type": "custom",
+          "category": "正月プリセット",
+          "enabled": false,
+          "icon": "🦐",
+          "count": 5,
+          "speed": 0.65,
+          "isWhiteTranslucent": false,
+          "opacity": 0.75
+        },
+        {
+          "id": "newyear_fuji",
+          "name": "富士山",
+          "type": "custom",
+          "category": "正月プリセット",
+          "enabled": false,
+          "icon": "🗻",
+          "count": 4,
+          "speed": 0.35,
+          "isWhiteTranslucent": false,
+          "opacity": 0.75
+        },
+        {
+          "id": "newyear_hawk",
+          "name": "鷹",
+          "type": "custom",
+          "category": "正月プリセット",
+          "enabled": false,
+          "icon": "🦅",
+          "count": 5,
+          "speed": 0.75,
+          "isWhiteTranslucent": false,
+          "opacity": 0.75
+        },
+        {
+          "id": "newyear_eggplant",
+          "name": "茄子",
+          "type": "custom",
+          "category": "正月プリセット",
+          "enabled": false,
+          "icon": "🍆",
+          "count": 5,
+          "speed": 0.55,
+          "isWhiteTranslucent": false,
+          "opacity": 0.75
         }
       ]
     },
@@ -3114,7 +3179,7 @@
     "lockedCharacters": {
       "hirame": false
     },
-    "updatedAt": 1793159033341,
+    "updatedAt": 1798699495093,
     "collisionRepulsion": 1.4
   },
   "leaderboard": [
@@ -3228,38 +3293,51 @@
     {
       "id": "halloween_pig",
       "title": "Halloween PIG!",
-      "src": "/bgm/Halloween PIG!.mp3",
-      "enabled": true
+      "src": "./bgm/Halloween PIG!.mp3",
+      "enabled": true,
+      "weight": 30
     },
     {
       "id": "nano_ninja",
       "title": "Nano Ninja",
-      "src": "/bgm/Nano Ninja.mp3",
-      "enabled": true
+      "src": "./bgm/Nano Ninja.mp3",
+      "enabled": true,
+      "weight": 20
     },
     {
       "id": "onabe_the_mic",
       "title": "ONABE THE MIC – Hyper Boil Twins",
-      "src": "/bgm/ONABE THE MIC – Hyper Boil Twins.mp3",
-      "enabled": true
+      "src": "./bgm/ONABE THE MIC – Hyper Boil Twins.mp3",
+      "enabled": true,
+      "weight": 15
     },
     {
       "id": "eenyade",
       "title": "ええんやで",
-      "src": "/bgm/ええんやで.mp3",
-      "enabled": true
+      "src": "./bgm/ええんやで.mp3",
+      "enabled": true,
+      "weight": 15
     },
     {
       "id": "haraheri",
       "title": "はらへりひれはれ",
-      "src": "/bgm/はらへりひれはれ.mp3",
-      "enabled": true
+      "src": "./bgm/はらへりひれはれ.mp3",
+      "enabled": true,
+      "weight": 10
     },
     {
       "id": "tonton",
       "title": "トントン！！！",
-      "src": "/bgm/トントン！！！.mp3",
-      "enabled": true
+      "src": "./bgm/トントン！！！.mp3",
+      "enabled": true,
+      "weight": 10
+    },
+    {
+      "id": "agt47",
+      "title": "AGT47",
+      "src": "./bgm/AGT47.mp3",
+      "enabled": true,
+      "weight": 15
     }
   ],
   "customRoster": {

@@ -18,6 +18,73 @@
  */
 
 const SHEET_NAME = 'Rankings';
+const CONFIG_SHEET_NAME = 'LiveConfig';
+
+// ライブ設定シート取得・作成 (PC管理コンソール → スマホ等の全端末リアルタイム同期用)
+function getOrCreateConfigSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(CONFIG_SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(CONFIG_SHEET_NAME);
+    sheet.appendRow(['ChunkIndex', 'UpdatedAt', 'PayloadChunk']);
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function handleSaveLiveConfig(payload) {
+  const sheet = getOrCreateConfigSheet();
+  const updatedAt = Number(payload.updatedAt) || Date.now();
+  const record = JSON.stringify({
+    updatedAt: updatedAt,
+    bgmPlaylist: Array.isArray(payload.bgmPlaylist) ? payload.bgmPlaylist : null,
+    ambientConfig: payload.ambientConfig || null,
+    devConfig: payload.devConfig || null
+  });
+
+  // Googleスプレッドシートの1セル50,000文字上限を安全に回避するため40,000文字ずつ分割保存
+  const CHUNK_SIZE = 40000;
+  const rows = [];
+  for (let i = 0; i < record.length; i += CHUNK_SIZE) {
+    rows.push([Math.floor(i / CHUNK_SIZE), updatedAt, record.slice(i, i + CHUNK_SIZE)]);
+  }
+  if (rows.length === 0) {
+    rows.push([0, updatedAt, '{}']);
+  }
+
+  const lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    sheet.getRange(2, 1, lastRow - 1, 3).clearContent();
+  }
+  sheet.getRange(2, 1, rows.length, 3).setValues(rows);
+
+  return makeJsonResponse({ status: 'ok', updatedAt: updatedAt, chunks: rows.length });
+}
+
+function handleGetLiveConfig() {
+  const sheet = getOrCreateConfigSheet();
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) {
+    return makeJsonResponse({ status: 'ok', config: null, updatedAt: 0 });
+  }
+  const values = sheet.getRange(2, 1, lastRow - 1, 3).getValues();
+  values.sort((a, b) => Number(a[0]) - Number(b[0]));
+  let joined = '';
+  let updatedAt = 0;
+  for (let i = 0; i < values.length; i++) {
+    if (values[i][2]) joined += String(values[i][2]);
+    if (values[i][1]) updatedAt = Math.max(updatedAt, Number(values[i][1]) || 0);
+  }
+  if (!joined) {
+    return makeJsonResponse({ status: 'ok', config: null, updatedAt: 0 });
+  }
+  const parsed = JSON.parse(joined);
+  return makeJsonResponse({
+    status: 'ok',
+    updatedAt: parsed.updatedAt || updatedAt,
+    config: parsed
+  });
+}
 
 // 初期化（シートがなければ自動作成してヘッダーを設定）
 function getOrCreateSheet() {
@@ -65,6 +132,11 @@ function doGet(e) {
       return handleScoreDeletion(params.id, params.internal_user_id);
     }
 
+    // 3.5 ライブ設定取得 (全端末への強制同期用)
+    if (action === 'get_config') {
+      return handleGetLiveConfig();
+    }
+
     // 4. ランキング取得 (action === 'get')
     const mode = params.mode || 'all';      // 'all' | 'karei' | 'hirame' | 'hirai'
     const period = params.period || 'yearly';// 'yearly' | 'monthly' | 'weekly' | 'daily'
@@ -95,6 +167,14 @@ function doPost(e) {
 
     if (action === 'delete') {
       return handleScoreDeletion(body.id, body.internal_user_id);
+    }
+
+    if (action === 'save_config') {
+      return handleSaveLiveConfig(body);
+    }
+
+    if (action === 'get_config') {
+      return handleGetLiveConfig();
     }
 
     return handleScoreSubmission(body);

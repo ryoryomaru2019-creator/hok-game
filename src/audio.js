@@ -805,6 +805,59 @@ class SoundSystem {
     }
   }
 
+  // サーバー配信プレイリストを順番・有効状態・割合ごと強制同期（端末ローカルのidb:曲は末尾に保持）
+  applyRemotePlaylist(remoteList) {
+    if (!Array.isArray(remoteList) || remoteList.length === 0) return false;
+    const localIdbTracks = BGM_PLAYLIST.filter(t => t && typeof t.src === 'string' && t.src.startsWith('idb:'));
+    const prevPlayingTrack = this.getCurrentTrack();
+    const wasPlaying = this.isPlaying();
+
+    const normalized = remoteList
+      .filter(t => t && (t.src || t.title))
+      .map(item => {
+        let src = item.src || '';
+        if (typeof src === 'string' && src.startsWith('/bgm/')) {
+          src = '.' + src;
+        }
+        return {
+          ...item,
+          src,
+          enabled: item.enabled !== false,
+          weight: typeof item.weight === 'number' && item.weight > 0 ? item.weight : 20
+        };
+      });
+
+    if (normalized.length === 0) return false;
+
+    // リモートリストに含まれない標準曲は removed 扱いとして記録し、リロード時の意図せぬ順番崩れ・復活を防止
+    const nextRemoved = new Set();
+    for (const def of DEFAULT_BGM_PLAYLIST) {
+      const included = normalized.some(t => t.id === def.id || t.src === def.src || t.title === def.title);
+      if (!included) nextRemoved.add(def.id);
+    }
+    saveRemovedTrackIds(nextRemoved);
+
+    BGM_PLAYLIST.length = 0;
+    BGM_PLAYLIST.push(...normalized, ...localIdbTracks);
+    savePlaylistSafe();
+
+    if (wasPlaying && prevPlayingTrack) {
+      const foundIdx = BGM_PLAYLIST.findIndex(
+        t => (prevPlayingTrack.id && t.id === prevPlayingTrack.id) || t.src === prevPlayingTrack.src
+      );
+      this.currentTrackIndex = foundIdx >= 0 ? foundIdx : 0;
+    } else {
+      // 未再生時は新しい順番の最上位（#1 デフォルト曲）を優先選択
+      const playable = this.getPlayablePlaylist();
+      this.currentTrackIndex = playable.length > 0 ? Math.max(0, BGM_PLAYLIST.indexOf(playable[0])) : 0;
+    }
+
+    if (this.onTrackChange) {
+      this.onTrackChange(this.getCurrentTrack());
+    }
+    return true;
+  }
+
   toggleTrackEnabled(index, enabled = null) {
     if (index >= 0 && index < BGM_PLAYLIST.length) {
       if (enabled === null) {

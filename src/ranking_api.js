@@ -478,3 +478,64 @@ export async function deleteScoreFromOnline(id, internalUserId) {
   }
 }
 
+/**
+ * 管理コンソールの最新設定（BGMプレイリスト順番・背景演出絵文字・ゲーム設定）をオンラインへ配信保存
+ * スマホや他端末がアクセス・復帰した際にキャッシュを無視して強制反映するために使用
+ */
+export async function saveLiveConfigToOnline({ devConfig = null, bgmPlaylist = null, updatedAt = Date.now() } = {}) {
+  const apiUrl = getOnlineRankingApiUrl();
+  if (!apiUrl) return { ok: false, reason: 'no_api_url' };
+
+  // idb: (そのブラウザ専用のローカル音声) は他端末では再生できないため除外して配信
+  const shareablePlaylist = Array.isArray(bgmPlaylist)
+    ? bgmPlaylist.filter(t => t && typeof t.src === 'string' && !t.src.startsWith('idb:'))
+    : null;
+
+  const payload = {
+    action: 'save_config',
+    updatedAt,
+    bgmPlaylist: shareablePlaylist,
+    ambientConfig: devConfig?.ambientConfig || null,
+    devConfig
+  };
+
+  try {
+    const res = await fetch(apiUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+      mode: 'cors',
+      cache: 'no-store'
+    });
+    const data = await res.json();
+    return { ok: !!(data && data.status === 'ok'), updatedAt: data?.updatedAt || updatedAt };
+  } catch (err) {
+    console.warn('[RankingAPI] saveLiveConfigToOnline failed:', err);
+    return { ok: false, error: err };
+  }
+}
+
+/**
+ * オンラインから最新のライブ配信設定（BGMプレイリスト順番・背景演出等）をキャッシュ無効で強制取得
+ */
+export async function fetchLiveConfigFromOnline() {
+  const apiUrl = getOnlineRankingApiUrl();
+  if (!apiUrl) return null;
+  try {
+    const sep = apiUrl.includes('?') ? '&' : '?';
+    const res = await fetch(`${apiUrl}${sep}action=get_config&_t=${Date.now()}`, {
+      method: 'GET',
+      mode: 'cors',
+      cache: 'no-store'
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data && data.status === 'ok' && data.config) {
+      return data.config;
+    }
+  } catch (err) {
+    console.debug('[RankingAPI] fetchLiveConfigFromOnline skipped/failed:', err);
+  }
+  return null;
+}
+

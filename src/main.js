@@ -14,7 +14,8 @@ import {
   fetchOnlineLeaderboard,
   migrateLocalScoresToOnline,
   deleteScoreFromOnline,
-  getOnlineRankingApiUrl
+  getOnlineRankingApiUrl,
+  fetchLiveConfigFromOnline
 } from './ranking_api.js';
 
 window.addEventListener('DOMContentLoaded', () => {
@@ -736,25 +737,160 @@ window.addEventListener('DOMContentLoaded', () => {
     console.warn("Failed to load saved custom character", e);
   }
 
-  // Web公開環境用: 同梱デフォルト設定 (default_game_data.json) があれば自動取得して未設定端末へ適用
-  try {
-    fetch('./default_game_data.json')
-      .then(res => res.ok ? res.json() : null)
-      .then(bundle => {
-        if (!bundle) return;
-        if (bundle.customRoster) {
-          renderer.setCustomCharacters(bundle.customRoster);
+  // ===== 全端末キャッシュ無効化 ＆ 最新設定・BGM順番・背景絵文字の強制同期エンジン =====
+  const APPLIED_SYNC_TS_KEY = 'hirame_applied_sync_ts';
+  let isSyncingRemoteState = false;
+
+  async function syncLatestRemoteState({ force = false, showToast = false } = {}) {
+    if (isSyncingRemoteState) return false;
+    isSyncingRemoteState = true;
+    try {
+      const bust = Date.now();
+      const [bundleRes, customRes, liveCloudCfg] = await Promise.all([
+        fetch(`./default_game_data.json?v=${bust}`, { cache: 'no-store' })
+          .then(r => (r.ok ? r.json() : null))
+          .catch(() => null),
+        fetch(`./custom_default_config.json?v=${bust}`, { cache: 'no-store' })
+          .then(r => (r.ok ? r.json() : null))
+          .catch(() => null),
+        fetchLiveConfigFromOnline().catch(() => null)
+      ]);
+
+      // カスタムキャラクター図鑑データの反映
+      if (bundleRes?.customRoster) {
+        renderer.setCustomCharacters(bundleRes.customRoster);
+      }
+      if (bundleRes?.customCharacter) {
+        renderer.setCustomCharacter(bundleRes.customCharacter);
+      }
+
+      // 各配信元のタイムスタンプを比較し、最も新しい設定・プレイリストを採用
+      const bundleTs = Number(bundleRes?.devConfig?.updatedAt || (bundleRes?.exportedAt ? Date.parse(bundleRes.exportedAt) : 0)) || 0;
+      const customTs = Number(customRes?.updatedAt) || 0;
+      const cloudTs = Number(liveCloudCfg?.updatedAt || liveCloudCfg?.devConfig?.updatedAt) || 0;
+      const newestTs = Math.max(bundleTs, customTs, cloudTs);
+      const lastAppliedTs = Number(localStorage.getItem(APPLIED_SYNC_TS_KEY) || 0);
+      const hasLocalDev = !!localStorage.getItem('hirame_dev_config');
+
+      const shouldApply = force || !hasLocalDev || (newestTs > 0 && newestTs > lastAppliedTs);
+      if (!shouldApply) return false;
+
+      // ベース設定に、より新しい配信元の設定を上書きマージ
+      let mergedDev = null;
+      try {
+        const existingRaw = localStorage.getItem('hirame_dev_config');
+        if (existingRaw && !force) mergedDev = JSON.parse(existingRaw);
+      } catch (e) {}
+
+      if (bundleRes?.devConfig && (force || !mergedDev || bundleTs >= lastAppliedTs)) {
+        mergedDev = { ...(mergedDev || {}), ...bundleRes.devConfig };
+      }
+      if (customRes?.ambientConfig && (force || customTs >= Math.max(bundleTs, lastAppliedTs))) {
+        mergedDev = { ...(mergedDev || {}), ambientConfig: customRes.ambientConfig };
+      }
+      if (liveCloudCfg && (force || cloudTs >= Math.max(bundleTs, customTs, lastAppliedTs))) {
+        if (liveCloudCfg.devConfig) {
+          mergedDev = { ...(mergedDev || {}), ...liveCloudCfg.devConfig };
+        } else if (liveCloudCfg.ambientConfig) {
+          mergedDev = { ...(mergedDev || {}), ambientConfig: liveCloudCfg.ambientConfig };
         }
-        if (bundle.customCharacter) {
-          renderer.setCustomCharacter(bundle.customCharacter);
+      }
+
+      if (mergedDev) {
+        mergedDev.updatedAt = newestTs || Date.now();
+        const jsonStr = JSON.stringify(mergedDev);
+        localStorage.setItem('hirame_dev_config', jsonStr);
+        localStorage.setItem('hirame_custom_default_config', jsonStr);
+        if (newestTs > 0) {
+          localStorage.setItem('hirame_applied_remote_cfg_ts', String(newestTs));
         }
-        if (bundle.devConfig && !localStorage.getItem('hirame_dev_config')) {
-          game.setDevConfig(bundle.devConfig);
-          applyTitleAndModeScreenConfig(game.devConfig);
+      }
+
+      // BGMプレイリスト（順番・ON/OFF・割合）の最新ソースを選択して強制同期
+      let winningPlaylist = null;
+      if (Array.isArray(liveCloudCfg?.bgmPlaylist) && liveCloudCfg.bgmPlaylist.length > 0 && cloudTs >= bundleTs) {
+        winningPlaylist = liveCloudCfg.bgmPlaylist;
+      } else if (Array.isArray(bundleRes?.bgmPlaylist) && bundleRes.bgmPlaylist.length > 0) {
+        winningPlaylist = bundleRes.bgmPlaylist;
+      }
+
+      if (winningPlaylist && typeof sound.applyRemotePlaylist === 'function') {
+        sound.applyRemotePlaylist(winningPlaylist);
+      }
+
+      if (newestTs > 0) {
+        localStorage.setItem(APPLIED_SYNC_TS_KEY, String(newestTs));
+      }
+
+      // 画面・背景絵文字・BGMカードの即時強制再描画
+      game.setDevConfig(game.loadDevConfig());
+      if (typeof renderer.resetAmbientCache === 'function') {
+        renderer.resetAmbientCache();
+      } else {
+        renderer.bgImageLoadedSrc = null;
+        renderer.initBackgroundEffects?.();
+      }
+      game.initAmbientFish?.();
+      applyTitleAndModeScreenConfig(game.devConfig);
+      renderTrackCards();
+
+      if (showToast) {
+        if (typeof showSettingsToast === 'function') {
+          showSettingsToast('⚡ 最新の設定・BGM順番・背景演出を反映しました！');
         }
-      })
-      .catch(() => {});
-  } catch (e) {}
+        renderer.addFloatingText('⚡ 最新データを強制反映しました！', canvas.width * 0.5, canvas.height * 0.25, '#38bdf8', 24);
+      }
+      return true;
+    } catch (err) {
+      console.warn('[Sync] syncLatestRemoteState error:', err);
+      return false;
+    } finally {
+      isSyncingRemoteState = false;
+    }
+  }
+
+  // 初回起動時に強制チェック
+  syncLatestRemoteState({ force: false, showToast: false });
+
+  // スマホのバックグラウンド復帰・Safari bfcache 復帰時にも自動で最新設定をチェック＆再描画
+  window.addEventListener('pageshow', (ev) => {
+    syncLatestRemoteState({ force: !!ev.persisted, showToast: false });
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      syncLatestRemoteState({ force: false, showToast: false });
+    }
+  });
+
+  // 設定モーダル内の「⚡ 最新設定・BGM・背景を強制更新」ボタン
+  document.getElementById('btnForceSyncRefresh')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btnForceSyncRefresh');
+    const origText = btn ? btn.textContent : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '🔄 最新データを取得中...';
+    }
+    try {
+      // CacheStorage / ServiceWorker キャッシュが残っていれば全消去
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map(k => caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map(r => r.update().catch(() => {})));
+      }
+      localStorage.removeItem(APPLIED_SYNC_TS_KEY);
+      localStorage.removeItem('hirame_applied_remote_cfg_ts');
+      await syncLatestRemoteState({ force: true, showToast: true });
+      try { sound.init(); sound.playSuccess(1); } catch (e) {}
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
+  });
 
   window.addEventListener('storage', (e) => {
     if (e.key === 'hirame_dev_config') {

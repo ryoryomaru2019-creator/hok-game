@@ -606,13 +606,35 @@ export class GameRenderer {
     this.renderCustomAmbientPresets(gameState, ambCfg, surge);
   }
 
+  // 背景キャッシュ・エフェクト状態の強制リセット（設定更新時にスマホ等でも即座に再描画させる）
+  resetAmbientCache() {
+    this.customAmbientMap = {};
+    this.bgImageLoadedSrc = null;
+    this.bgImageObj = null;
+    if (typeof this.initBackgroundEffects === 'function') {
+      this.initBackgroundEffects();
+    }
+  }
+
   renderCustomAmbientPresets(gameState, ambCfg, surge) {
-    if (!ambCfg || ambCfg.enabled === false) return;
+    if (!ambCfg || ambCfg.enabled === false) {
+      this.customAmbientMap = {};
+      return;
+    }
     const presets = ambCfg.presets || [];
     const activePresets = presets.filter(p => p.enabled && p.type === 'custom');
+    if (!this.customAmbientMap) this.customAmbientMap = {};
+
+    // OFFになったプリセットの残存キャッシュを即座に破棄
+    const activeIds = new Set(activePresets.map(p => p.id));
+    for (const key of Object.keys(this.customAmbientMap)) {
+      if (!activeIds.has(key)) {
+        delete this.customAmbientMap[key];
+      }
+    }
+
     if (activePresets.length === 0) return;
 
-    if (!this.customAmbientMap) this.customAmbientMap = {};
     const ctx = this.ctx;
     const w = this.canvas.width;
     const h = this.canvas.height;
@@ -626,6 +648,9 @@ export class GameRenderer {
         this.customAmbientMap[p.id] = [];
       }
       const list = this.customAmbientMap[p.id];
+      if (list.length > targetCount) {
+        list.length = targetCount;
+      }
       while (list.length < targetCount) {
         list.push({
           x: Math.random() * w,

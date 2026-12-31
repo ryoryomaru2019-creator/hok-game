@@ -746,17 +746,34 @@ export class Game {
 
   async fetchRemoteDefaultConfig() {
     try {
-      const res = await fetch('./custom_default_config.json?v=' + Date.now());
+      const res = await fetch('./custom_default_config.json?v=' + Date.now(), { cache: 'no-store' });
       if (res.ok) {
         const json = await res.json();
         if (json && json.ambientConfig) {
           localStorage.setItem('hirame_custom_default_config', JSON.stringify(json));
+          const remoteTs = Number(json.updatedAt) || 0;
+          const appliedTs = Number(localStorage.getItem('hirame_applied_remote_cfg_ts') || 0);
           const rawDev = localStorage.getItem('hirame_dev_config');
-          if (!rawDev) {
+          if (!rawDev || (remoteTs > 0 && remoteTs > appliedTs)) {
+            if (rawDev) {
+              try {
+                const parsedDev = JSON.parse(rawDev);
+                parsedDev.ambientConfig = json.ambientConfig;
+                parsedDev.updatedAt = Math.max(Number(parsedDev.updatedAt) || 0, remoteTs);
+                localStorage.setItem('hirame_dev_config', JSON.stringify(parsedDev));
+              } catch (e) {}
+            }
+            if (remoteTs > 0) {
+              localStorage.setItem('hirame_applied_remote_cfg_ts', String(remoteTs));
+            }
             this.devConfig = this.loadDevConfig();
             if (this.renderer) {
-              this.renderer.bgImageLoadedSrc = null;
-              this.renderer.initBackgroundEffects?.();
+              if (typeof this.renderer.resetAmbientCache === 'function') {
+                this.renderer.resetAmbientCache();
+              } else {
+                this.renderer.bgImageLoadedSrc = null;
+                this.renderer.initBackgroundEffects?.();
+              }
             }
           }
         }
@@ -2596,7 +2613,7 @@ export class Game {
         shareUrl = href;
       } else {
         const cleanHref = href.replace(/#.*$/, '').replace(/\/$/, '/');
-        shareUrl = cleanHref.includes('?') ? cleanHref : `${cleanHref}?v=1`;
+        shareUrl = cleanHref.includes('?') ? cleanHref : `${cleanHref}?v=3`;
       }
     }
     return `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(shareUrl)}`;

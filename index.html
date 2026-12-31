@@ -29,8 +29,8 @@
   <meta property="og:title" content="HoK！ ~華麗にヒラメいた！~ - カレイとヒラメの瞬時仕分けゲーム">
   <meta property="og:description" content="あなたはカレイ派？ヒラメ派？華麗なる目利きで閃きを競おう！">
   <meta property="og:url" content="https://ryoryomaru2019-creator.github.io/hok-game/">
-  <meta property="og:image" content="https://ryoryomaru2019-creator.github.io/hok-game/ogp.png?v=2">
-  <meta property="og:image:secure_url" content="https://ryoryomaru2019-creator.github.io/hok-game/ogp.png?v=2">
+  <meta property="og:image" content="https://ryoryomaru2019-creator.github.io/hok-game/ogp.png?v=3">
+  <meta property="og:image:secure_url" content="https://ryoryomaru2019-creator.github.io/hok-game/ogp.png?v=3">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -40,7 +40,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="HoK！ ~華麗にヒラメいた！~ - カレイとヒラメの瞬時仕分けゲーム">
   <meta name="twitter:description" content="あなたはカレイ派？ヒラメ派？華麗なる目利きで閃きを競おう！">
-  <meta name="twitter:image" content="https://ryoryomaru2019-creator.github.io/hok-game/ogp.png?v=2">
+  <meta name="twitter:image" content="https://ryoryomaru2019-creator.github.io/hok-game/ogp.png?v=3">
   <meta name="twitter:image:alt" content="HoK！ プレイ画面">
   
   <!-- Google Fonts: Diverse Japanese Typography for Title & UI -->
@@ -436,6 +436,13 @@
           <div class="track-select-grid" id="trackSelectGrid">
             <!-- JSで動的生成 -->
           </div>
+        </div>
+
+        <!-- 最新データ・描画の強制同期ボタン (スマホキャッシュ対策) -->
+        <div class="setting-row" style="margin-top: 10px;">
+          <button type="button" id="btnForceSyncRefresh" class="sub-btn" style="width:100%; justify-content:center; background:rgba(56,189,248,0.18); border:1px solid rgba(56,189,248,0.5); color:#7dd3fc; font-weight:800; padding:10px;">
+            ⚡ 最新設定・BGM・背景を強制更新
+          </button>
         </div>
 
         <!-- 操作ボタン群 (設定保存・ホーム画面に戻る・デフォルトに戻す) -->

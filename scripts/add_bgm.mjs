@@ -142,6 +142,26 @@ function main() {
     console.log(`✅ src/audio.js に登録完了: ${title} (id=${id}, weight=${opts.weight})`);
   }
 
+  // 3.5 public/default_game_data.json にも自動反映 & updatedAt 更新（スマホ強制同期用）
+  const DEFAULT_DATA_JSON = path.join(ROOT, 'public', 'default_game_data.json');
+  if (fs.existsSync(DEFAULT_DATA_JSON)) {
+    try {
+      const bundle = JSON.parse(fs.readFileSync(DEFAULT_DATA_JSON, 'utf8'));
+      const now = Date.now();
+      bundle.exportedAt = new Date(now).toISOString();
+      if (bundle.devConfig) bundle.devConfig.updatedAt = now;
+      if (!Array.isArray(bundle.bgmPlaylist)) bundle.bgmPlaylist = [];
+      const existsInBundle = bundle.bgmPlaylist.some(t => t.id === id || t.src === trackSrc || t.title === title);
+      if (!existsInBundle) {
+        bundle.bgmPlaylist.push({ id, title, src: trackSrc, enabled: true, weight: opts.weight });
+      }
+      fs.writeFileSync(DEFAULT_DATA_JSON, JSON.stringify(bundle, null, 2) + '\n', 'utf8');
+      console.log(`✅ public/default_game_data.json を最新タイムスタンプ(${now})で更新しました`);
+    } catch (e) {
+      console.warn('⚠️ default_game_data.json の更新をスキップ:', e.message);
+    }
+  }
+
   // 4. ビルド
   if (!opts.noBuild) {
     console.log('🔨 npm run build を実行中...');
@@ -151,7 +171,9 @@ function main() {
   // 5. --push 指定時は自動で commit & push
   if (opts.push) {
     console.log('🚀 コミット＆プッシュ中...');
-    run('git', ['add', path.relative(ROOT, destPath), path.relative(ROOT, AUDIO_JS)]);
+    const filesToStage = [path.relative(ROOT, destPath), path.relative(ROOT, AUDIO_JS)];
+    if (fs.existsSync(DEFAULT_DATA_JSON)) filesToStage.push(path.relative(ROOT, DEFAULT_DATA_JSON));
+    run('git', ['add', ...filesToStage]);
     run('git', ['commit', '-m', `feat(bgm): add ${title} to server library`]);
     run('git', ['push', 'origin', 'main']);
     console.log('✅ デプロイプッシュ完了！');
