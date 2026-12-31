@@ -6122,6 +6122,8 @@ window.addEventListener('DOMContentLoaded', () => {
   const adminAddBgmSrc = document.getElementById('adminAddBgmSrc');
   const adminBgmFilePicker = document.getElementById('adminBgmFilePicker');
   const adminAddBgmBtn = document.getElementById('adminAddBgmBtn');
+  const adminBgmLibraryList = document.getElementById('adminBgmLibraryList');
+  const adminServerLibraryCount = document.getElementById('adminServerLibraryCount');
 
   if (adminBgmVol && adminBgmPlayToggleBtn) {
     adminBgmVol.value = sound.bgmVolume;
@@ -6303,6 +6305,51 @@ window.addEventListener('DOMContentLoaded', () => {
         });
 
         adminBgmPlaylist.appendChild(itemEl);
+      });
+
+      renderServerLibrary();
+    }
+
+    // サーバー楽曲ライブラリ描画 (削除した曲のワンクリック再追加対応)
+    function renderServerLibrary() {
+      if (!adminBgmLibraryList || typeof sound.getServerLibrary !== 'function') return;
+      const library = sound.getServerLibrary();
+      adminBgmLibraryList.innerHTML = '';
+      if (adminServerLibraryCount) {
+        const unlisted = library.filter(t => !t.inPlaylist).length;
+        adminServerLibraryCount.innerText = unlisted > 0
+          ? `${library.length} 曲 (未掲載 ${unlisted})`
+          : `${library.length} 曲`;
+      }
+
+      library.forEach((track) => {
+        const row = document.createElement('div');
+        row.className = `admin-library-item ${track.inPlaylist ? 'in-playlist' : 'not-in-playlist'}`;
+        row.innerHTML = `
+          <div class="library-item-info">
+            <span class="library-item-title" title="${track.title}">${track.title}</span>
+            <span class="library-status-pill ${track.inPlaylist ? 'status-active' : 'status-removed'}">
+              ${track.inPlaylist ? '掲載中' : '未掲載 (サーバー保存済)'}
+            </span>
+          </div>
+          <button type="button" class="btn-library-add" ${track.inPlaylist ? 'disabled' : ''}>
+            ${track.inPlaylist ? '✓ 追加済' : '➕ リストに追加'}
+          </button>
+        `;
+        const addBtn = row.querySelector('.btn-library-add');
+        if (!track.inPlaylist && addBtn) {
+          addBtn.addEventListener('click', () => {
+            try {
+              sound.addTrackFromLibrary(track.id);
+              renderPlaylistItems();
+              if (adminChannel) adminChannel.postMessage({ type: 'UPDATE_BGM_PLAYLIST', playlist: sound.getPlaylist() });
+            } catch (err) {
+              console.error('Failed to add track from server library:', err);
+              alert(`ライブラリからの追加に失敗しました: ${err?.message || err}`);
+            }
+          });
+        }
+        adminBgmLibraryList.appendChild(row);
       });
     }
 

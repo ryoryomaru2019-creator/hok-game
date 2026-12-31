@@ -1396,9 +1396,23 @@
                         <!-- 動的に生成されます -->
                       </div>
 
+                      <!-- サーバー楽曲ライブラリ (削除してもサーバーに残り、ここから再追加可能) -->
+                      <div class="add-bgm-box" style="margin-bottom:12px;">
+                        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; gap:8px; flex-wrap:wrap;">
+                          <div style="font-size:13px; font-weight:800; color:#a78bfa;">📚 サーバー楽曲ライブラリ</div>
+                          <span id="adminServerLibraryCount" class="val-pill" style="font-size:11px;">0 曲</span>
+                        </div>
+                        <div style="font-size:11px; color:#94a3b8; margin-bottom:8px; line-height:1.4;">
+                          プレイリストから削除（🗑️）してもサーバー上のMP3は消えません。外した曲はここからいつでもリストへ再追加できます。
+                        </div>
+                        <div id="adminBgmLibraryList" class="admin-bgm-library-list">
+                          <!-- 動的に生成されます -->
+                        </div>
+                      </div>
+
                       <!-- 楽曲追加フォーム -->
                       <div class="add-bgm-box">
-                        <div style="font-size:13px; font-weight:800; color:#38bdf8; margin-bottom:8px;">➕ 新しいBGMを追加</div>
+                        <div style="font-size:13px; font-weight:800; color:#38bdf8; margin-bottom:8px;">➕ 新しいBGMを追加 (このブラウザ用 / URL)</div>
                         <div class="add-bgm-inputs">
                           <input type="text" id="adminAddBgmTitle" placeholder="曲名 (例: 閃きの波打ち際)" class="admin-text-input">
                           <input type="text" id="adminAddBgmSrc" placeholder="音声URL または ファイル選択" class="admin-text-input">

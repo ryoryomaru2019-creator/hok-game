@@ -133,9 +133,31 @@ function savePlaylistSafe() {
   }
 }
 
+const STORAGE_KEY_BGM_PLAYLIST = 'hirame_bgm_playlist';
+const STORAGE_KEY_BGM_REMOVED = 'hirame_bgm_removed_ids';
+
+function loadRemovedTrackIds() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY_BGM_REMOVED);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) return new Set(parsed);
+    }
+  } catch (e) {}
+  return new Set();
+}
+
+function saveRemovedTrackIds(removedSet) {
+  try {
+    localStorage.setItem(STORAGE_KEY_BGM_REMOVED, JSON.stringify([...removedSet]));
+  } catch (e) {
+    console.warn('Failed to save removed BGM ids:', e);
+  }
+}
+
 function loadStoredPlaylist() {
   try {
-    const saved = localStorage.getItem('hirame_bgm_playlist');
+    const saved = localStorage.getItem(STORAGE_KEY_BGM_PLAYLIST);
     if (saved) {
       const parsed = JSON.parse(saved);
       if (Array.isArray(parsed) && parsed.length > 0) {
@@ -145,7 +167,7 @@ function loadStoredPlaylist() {
           let src = item.src;
           if (title === 'はらほろひれはれ' || (src && src.includes('はらほろひれはれ'))) {
             title = 'はらへりひれはれ';
-            src = '/bgm/はらへりひれはれ.mp3';
+            src = './bgm/はらへりひれはれ.mp3';
           }
           return {
             ...item,
@@ -156,15 +178,21 @@ function loadStoredPlaylist() {
           };
         });
 
-        // デフォルト新曲が未登録の場合はリスト末尾に追加
+        // ユーザーが意図的にリストから外した曲は自動復活させない
+        const removedIds = loadRemovedTrackIds();
+
+        // デフォルト新曲が未登録かつ未削除の場合はリスト末尾に追加
         for (const def of DEFAULT_BGM_PLAYLIST) {
-          const exists = migrated.some(m => m.src === def.src || m.title === def.title);
+          if (removedIds.has(def.id)) continue;
+          const exists = migrated.some(m => m.id === def.id || m.src === def.src || m.title === def.title);
           if (!exists) {
             migrated.push({ ...def });
           }
         }
 
-        localStorage.setItem('hirame_bgm_playlist', JSON.stringify(migrated));
+        try {
+          localStorage.setItem(STORAGE_KEY_BGM_PLAYLIST, JSON.stringify(migrated));
+        } catch (e) {}
         return migrated;
       }
     }
@@ -173,7 +201,7 @@ function loadStoredPlaylist() {
   }
   const initList = DEFAULT_BGM_PLAYLIST.map(item => ({ ...item }));
   try {
-    localStorage.setItem('hirame_bgm_playlist', JSON.stringify(initList));
+    localStorage.setItem(STORAGE_KEY_BGM_PLAYLIST, JSON.stringify(initList));
   } catch (e) {}
   return initList;
 }
@@ -845,6 +873,38 @@ class SoundSystem {
     }
   }
 
+  // サーバー上の楽曲ライブラリ一覧 (リスト掲載状況付き)
+  getServerLibrary() {
+    return DEFAULT_BGM_PLAYLIST.map(def => {
+      const inPlaylist = BGM_PLAYLIST.some(
+        t => t.id === def.id || t.src === def.src || t.title === def.title
+      );
+      return { ...def, inPlaylist };
+    });
+  }
+
+  // サーバー楽曲ライブラリからプレイリストへ追加・復帰
+  addTrackFromLibrary(trackId) {
+    const def = DEFAULT_BGM_PLAYLIST.find(t => t.id === trackId);
+    if (!def) return null;
+    const exists = BGM_PLAYLIST.some(
+      t => t.id === def.id || t.src === def.src || t.title === def.title
+    );
+    if (exists) return null;
+    const newTrack = { ...def, enabled: true };
+    BGM_PLAYLIST.push(newTrack);
+    const saved = savePlaylistSafe();
+    if (!saved.ok) {
+      BGM_PLAYLIST.pop();
+      throw saved.error || new Error('プレイリストの保存に失敗しました');
+    }
+    const removedIds = loadRemovedTrackIds();
+    if (removedIds.delete(def.id)) {
+      saveRemovedTrackIds(removedIds);
+    }
+    return newTrack;
+  }
+
   removeTrack(index) {
     if (BGM_PLAYLIST.length <= 1) {
       return false; // 最低1曲は残す
@@ -854,6 +914,15 @@ class SoundSystem {
       const wasPlaying = this.isPlaying();
       const [removed] = BGM_PLAYLIST.splice(index, 1);
       savePlaylistSafe();
+      // サーバー標準曲はサーバーから消さず「リストから除外」として記録（リロード時の自動復活を防止）
+      const matchingDef = DEFAULT_BGM_PLAYLIST.find(
+        d => d.id === removed?.id || d.src === removed?.src || d.title === removed?.title
+      );
+      if (matchingDef) {
+        const removedIds = loadRemovedTrackIds();
+        removedIds.add(matchingDef.id);
+        saveRemovedTrackIds(removedIds);
+      }
       if (removed?.src && removed.src.startsWith('idb:')) {
         deleteBgmBlob(removed.src.slice(4));
       }
@@ -890,6 +959,7 @@ class SoundSystem {
         deleteBgmBlob(t.src.slice(4));
       }
     });
+    saveRemovedTrackIds(new Set());
     BGM_PLAYLIST.length = 0;
     BGM_PLAYLIST.push(...DEFAULT_BGM_PLAYLIST.map(t => ({ ...t })));
     savePlaylistSafe();
