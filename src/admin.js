@@ -8,7 +8,7 @@ import { t } from './i18n.js';
 import confetti from 'canvas-confetti';
 import { verifyCredentials, isAuthenticated, setAuthenticated, logout, recordLoginLog, getLoginLogs, clearLoginLogs } from './auth.js';
 import { trackEvent } from './analytics.js';
-import { getOnlineRankingApiUrl, setOnlineRankingApiUrl, testOnlineRankingConnection, migrateLocalScoresToOnline, deleteScoreFromOnline, fetchOnlineLeaderboard, addDeletedRankingIds, getDeletedRankingIds } from './ranking_api.js';
+import { getOnlineRankingApiUrl, setOnlineRankingApiUrl, testOnlineRankingConnection, migrateLocalScoresToOnline, deleteScoreFromOnline, fetchOnlineLeaderboard, addDeletedRankingIds, getDeletedRankingIds, enforceTop3PerUserPerMode } from './ranking_api.js';
 
 const DEFAULT_CONFIG = {
   onlineRankingApiUrl: 'https://script.google.com/macros/s/AKfycbzER9ZtozR_YyLvtStJ_KXhkyJxqiXsJjRLDZYieXfGbK-ZKefpQQqQTT_mUMe44mHHtg/exec',
@@ -6533,6 +6533,16 @@ window.addEventListener('DOMContentLoaded', () => {
     { id: 'sparks', name: '✨ 浮遊微粒子/星くず', icon: '✨' }
   ];
 
+  // テスト水槽プレビューへ表示用プリセットを同期するヘルパー
+  function syncPresetEnabledToPreview(preset) {
+    if (!preset || !preset.id) return;
+    if (preset.enabled) {
+      enabledAmbientTypes.add(preset.id);
+    } else {
+      enabledAmbientTypes.delete(preset.id);
+    }
+  }
+
   function renderSimAmbientCheckboxes() {
     const container = document.getElementById('simAmbientCheckboxes');
     if (!container) return;
@@ -6540,16 +6550,15 @@ window.addEventListener('DOMContentLoaded', () => {
     const list = [...DEFAULT_SIM_AMBIENTS];
     const ambPresets = currentConfig.ambientConfig?.presets || DEFAULT_AMBIENT_PRESETS;
     ambPresets.forEach(p => {
+      const icon = p.icon || (p.type === 'bubbles' ? '🫧' : p.type === 'small_fish' ? '🐟' : '🎨');
+      const displayName = (p.name || '').trim().startsWith(icon) ? p.name : `${icon} ${p.name}`;
       if (!list.some(x => x.id === p.id)) {
         list.push({
           id: p.id,
-          name: `${p.icon || '🎨'} ${p.name}`,
-          icon: p.icon || '🎨',
+          name: displayName,
+          icon,
           isPreset: true
         });
-        if (!enabledAmbientTypes.has(p.id)) {
-          enabledAmbientTypes.add(p.id);
-        }
       }
     });
 
@@ -6571,6 +6580,19 @@ window.addEventListener('DOMContentLoaded', () => {
       });
     });
   }
+  window.renderSimAmbientCheckboxes = renderSimAmbientCheckboxes;
+  window.syncSimAmbientPreset = (id, enabled) => {
+    if (!id) return;
+    if (enabled) enabledAmbientTypes.add(id);
+    else enabledAmbientTypes.delete(id);
+    renderSimAmbientCheckboxes();
+  };
+  window.syncAllSimAmbientPresets = (presets) => {
+    if (Array.isArray(presets)) {
+      presets.forEach(p => syncPresetEnabledToPreview(p));
+    }
+    renderSimAmbientCheckboxes();
+  };
 
   // 全選択・全解除ボタン (魚)
   document.getElementById('btnFilterSelectAll')?.addEventListener('click', () => {
@@ -8695,6 +8717,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const adminRankingSearchInput = document.getElementById('adminRankingSearchInput');
     const chkSelectAllRanking = document.getElementById('chkSelectAllRanking');
     const btnSyncOnlineRankingAdmin = document.getElementById('btnSyncOnlineRankingAdmin');
+    const btnCleanupTop3Ranking = document.getElementById('btnCleanupTop3Ranking');
     const adminRankingSyncStatus = document.getElementById('adminRankingSyncStatus');
     const btnBatchDeleteRanking = document.getElementById('btnBatchDeleteRanking');
     const btnBatchToggleBlockRanking = document.getElementById('btnBatchToggleBlockRanking');
@@ -8744,6 +8767,52 @@ window.addEventListener('DOMContentLoaded', () => {
     btnSyncOnlineRankingAdmin?.addEventListener('click', () => {
       try { sound.init(); sound.playTap(); } catch (e) { }
       syncOnlineRankingsIntoAdmin(true);
+    });
+
+    // 各カテゴリ×各ユーザーごとに自己記録上位3件（同スコアは最新優先）を残し、4件目以降を削除
+    async function cleanupRankingTop3(showConfirm = true) {
+      const all = getStoredLeaderboard();
+      const { kept, removed } = enforceTop3PerUserPerMode(all, 3);
+      if (removed.length === 0) {
+        if (showConfirm) {
+          setRankingSyncStatus('<span style="color:#22c55e;">✅ すでに全カテゴリ・全ユーザーが上位3件以内に整理されています。</span>');
+        }
+        return;
+      }
+
+      if (showConfirm) {
+        const confirmed = await showAdminConfirm({
+          title: '上位3件への整理（4件目以降を削除）',
+          message: `各カテゴリ・各ユーザーの自己記録上位3件（同スコアは最新優先）を残し、超過している ${removed.length} 件を削除しますか？\n（ローカルとオンライン世界ランキングの両方から削除を試行します）`,
+          icon: '🧹',
+          confirmText: 'はい (上位3件を残して削除)',
+          cancelText: 'キャンセル',
+          isDanger: true
+        });
+        if (!confirmed) return;
+      }
+
+      const idsToDelete = removed.map(x => x.id).filter(Boolean);
+      addDeletedRankingIds(idsToDelete);
+      saveStoredLeaderboard(kept);
+      renderRankingTable();
+
+      setRankingSyncStatus(`<span style="color:#38bdf8;">🔄 超過分 ${idsToDelete.length}件 をオンライン世界ランキングから削除中...</span>`);
+      const results = await Promise.all(
+        removed.map(item =>
+          item?.id && !String(item.id).startsWith('mock_')
+            ? deleteScoreFromOnline(item.id, item.internal_user_id || '')
+            : Promise.resolve(true)
+        )
+      );
+      const okCount = results.filter(Boolean).length;
+      setRankingSyncStatus(`<span style="color:#22c55e;">✅ 上位3件への整理完了！（削除: ${removed.length}件 / オンライン反映: ${okCount}/${removed.length}件）</span>`);
+      try { sound.init(); sound.playSuccess(1); } catch (e) { }
+    }
+
+    btnCleanupTop3Ranking?.addEventListener('click', () => {
+      try { sound.init(); sound.playTap(); } catch (e) { }
+      cleanupRankingTop3(true);
     });
 
     const modePills = document.querySelectorAll('#adminRankingModePills .btn-micro');
@@ -10387,7 +10456,12 @@ window.addEventListener('DOMContentLoaded', () => {
             const targetCat = btn.dataset.cat;
             const nextState = btn.dataset.enabled === 'true';
             ambCfg.presets.forEach(p => {
-              if ((p.category || 'カスタム') === targetCat) p.enabled = nextState;
+              if ((p.category || 'カスタム') === targetCat) {
+                p.enabled = nextState;
+                if (typeof window.syncSimAmbientPreset === 'function') {
+                  window.syncSimAmbientPreset(p.id, nextState);
+                }
+              }
             });
             renderAmbientManager();
             saveCurrentConfigToStorage();
@@ -10397,7 +10471,12 @@ window.addEventListener('DOMContentLoaded', () => {
         presetsList.querySelectorAll('.amb-preset-active-check').forEach(chk => {
           chk.addEventListener('change', (e) => {
             const p = ambCfg.presets.find(x => x.id === e.target.dataset.id);
-            if (p) p.enabled = e.target.checked;
+            if (p) {
+              p.enabled = e.target.checked;
+              if (typeof window.syncSimAmbientPreset === 'function') {
+                window.syncSimAmbientPreset(p.id, p.enabled);
+              }
+            }
             renderAmbientManager();
             saveCurrentConfigToStorage();
           });
@@ -10427,11 +10506,21 @@ window.addEventListener('DOMContentLoaded', () => {
             const p = ambCfg.presets.find(x => x.id === btn.dataset.id);
             if (p && confirm(`プリセット「${p.name}」を削除しますか？`)) {
               ambCfg.presets = ambCfg.presets.filter(x => x.id !== p.id);
+              if (typeof window.syncSimAmbientPreset === 'function') {
+                window.syncSimAmbientPreset(p.id, false);
+              }
               renderAmbientManager();
               saveCurrentConfigToStorage();
             }
           });
         });
+      }
+
+      // テスト水槽プレビューのチェックボックス欄へ常に最新プリセットを同期
+      if (typeof window.syncAllSimAmbientPresets === 'function') {
+        window.syncAllSimAmbientPresets(ambCfg.presets);
+      } else if (typeof window.renderSimAmbientCheckboxes === 'function') {
+        window.renderSimAmbientCheckboxes();
       }
     }
 

@@ -96,6 +96,80 @@ export async function testOnlineRankingConnection(apiUrl = getOnlineRankingApiUr
 }
 
 /**
+ * ランキングエントリーの比較用タイムスタンプを取得 (最新優先判定用)
+ */
+export function getRankingTimestamp(item) {
+  if (!item) return 0;
+  if (item.played_at) {
+    const t = Date.parse(item.played_at);
+    if (!Number.isNaN(t)) return t;
+  }
+  if (item.id && typeof item.id === 'string') {
+    const m = item.id.match(/lb_(\d{10,})/);
+    if (m) return Number(m[1]) || 0;
+  }
+  return 0;
+}
+
+/**
+ * 各カテゴリ(mode) × 各ユーザーごとに「自己記録上位3件」だけを保持する共通ロジック
+ * - 同スコアの場合は最新(タイムスタンプが大きい方)で上書き更新
+ * - 4件目以降の記録は removed として返す
+ */
+export function enforceTop3PerUserPerMode(list, maxPerUserMode = 3) {
+  if (!Array.isArray(list)) return { kept: [], removed: [] };
+
+  const groups = new Map();
+  for (const item of list) {
+    if (!item || typeof Number(item.score) !== 'number' || Number(item.score) <= 0) continue;
+    const modeKey = (item.mode || 'karei').toString().trim().toLowerCase();
+    const userKey = (item.internal_user_id || item.name || 'anonymous').toString().trim();
+    const groupKey = `${modeKey}::${userKey}`;
+    if (!groups.has(groupKey)) groups.set(groupKey, []);
+    groups.get(groupKey).push(item);
+  }
+
+  const kept = [];
+  const removed = [];
+
+  for (const items of groups.values()) {
+    // スコア降順、同スコアなら最新日時(played_at / timestamp)降順
+    items.sort((a, b) => {
+      const scoreDiff = Number(b.score) - Number(a.score);
+      if (scoreDiff !== 0) return scoreDiff;
+      return getRankingTimestamp(b) - getRankingTimestamp(a);
+    });
+
+    // 同スコアは最新の1件だけを残し、古い同スコア記録は removed へ
+    const seenScores = new Set();
+    const deduped = [];
+    for (const it of items) {
+      const s = Number(it.score);
+      if (seenScores.has(s)) {
+        removed.push(it);
+      } else {
+        seenScores.add(s);
+        deduped.push(it);
+      }
+    }
+
+    // 上位 maxPerUserMode 件を残し、それ以降は removed へ
+    kept.push(...deduped.slice(0, maxPerUserMode));
+    if (deduped.length > maxPerUserMode) {
+      removed.push(...deduped.slice(maxPerUserMode));
+    }
+  }
+
+  kept.sort((a, b) => {
+    const scoreDiff = Number(b.score) - Number(a.score);
+    if (scoreDiff !== 0) return scoreDiff;
+    return getRankingTimestamp(b) - getRankingTimestamp(a);
+  });
+
+  return { kept, removed };
+}
+
+/**
  * オンラインから取得したランキングデータをローカルストレージ (hirame_leaderboard) にマージ保存
  * @param {Array} onlineEntries 
  */
@@ -110,33 +184,26 @@ export function mergeOnlineEntriesToLocal(onlineEntries) {
     }
     if (!Array.isArray(localList)) localList = [];
 
-    // 既存のマップ（IDキーおよび user_score キー）を作成
+    // 既存のマップ（IDキー）を作成
     const localMapById = new Map();
-    const localMapByKey = new Map();
     for (const item of localList) {
       if (item.id) localMapById.set(item.id, item);
-      const k = (item.internal_user_id || item.name || '') + '_' + item.score;
-      localMapByKey.set(k, item);
     }
 
     let changed = false;
     for (const onlineItem of onlineEntries) {
-      if (!onlineItem || typeof onlineItem.score !== 'number' || onlineItem.score <= 0) continue;
-      
+      if (!onlineItem || typeof Number(onlineItem.score) !== 'number' || Number(onlineItem.score) <= 0) continue;
+
       // ユーザーが明示的に削除したIDなら絶対に復活させない！
       if (onlineItem.id && deletedIds.has(onlineItem.id)) {
         continue;
       }
 
-      const k = (onlineItem.internal_user_id || onlineItem.name || '') + '_' + onlineItem.score;
       if (onlineItem.id && localMapById.has(onlineItem.id)) {
         continue;
       }
-      if (localMapByKey.has(k)) {
-        continue;
-      }
 
-      // 新規レコードを追加
+      // 新規レコードを追加（同スコアの最新判定・上位3件制限は直後の enforceTop3PerUserPerMode が実施）
       const newEntry = {
         id: onlineItem.id || ('lb_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)),
         internal_user_id: onlineItem.internal_user_id || '',
@@ -152,14 +219,19 @@ export function mergeOnlineEntriesToLocal(onlineEntries) {
       };
       localList.push(newEntry);
       localMapById.set(newEntry.id, newEntry);
-      localMapByKey.set(k, newEntry);
+      changed = true;
+    }
+
+    const { kept, removed } = enforceTop3PerUserPerMode(localList, 3);
+    if (removed.length > 0) {
+      const removedIds = removed.map(x => x.id).filter(Boolean);
+      addDeletedRankingIds(removedIds);
       changed = true;
     }
 
     if (changed) {
-      localList.sort((a, b) => b.score - a.score);
-      localStorage.setItem('hirame_leaderboard', JSON.stringify(localList));
-      console.log(`[RankingAPI] 🌐 オンラインランキング ${onlineEntries.length}件 をローカルに統合保存しました！`);
+      localStorage.setItem('hirame_leaderboard', JSON.stringify(kept));
+      console.log(`[RankingAPI] 🌐 オンラインランキング ${onlineEntries.length}件 を統合し、上位3件/ユーザー・モード に整理しました (除外: ${removed.length}件)`);
     }
   } catch (err) {
     console.warn('[RankingAPI] mergeOnlineEntriesToLocal failed', err);
@@ -303,22 +375,21 @@ export async function fetchOnlineLeaderboard(period = 'yearly', mode = 'all', fa
 
     if (data && data.status === 'ok' && Array.isArray(data.rankings)) {
       const deletedIds = getDeletedRankingIds();
-      // 重複排除 & ユーザー削除済みIDの除外
-      const uniqueList = [];
+      // ユーザー削除済みIDの除外 & ID重複排除
+      const rawUnique = [];
       const seenIds = new Set();
-      const seenScoresByUser = new Set();
       for (const item of data.rankings) {
         if (!item) continue;
         if (item.id && (deletedIds.has(item.id) || seenIds.has(item.id))) continue;
-        const userKey = (item.internal_user_id || item.name || '') + '_' + item.score;
-        if (seenScoresByUser.has(userKey)) continue;
         if (item.id) seenIds.add(item.id);
-        seenScoresByUser.add(userKey);
-        uniqueList.push(item);
+        rawUnique.push(item);
       }
 
+      // 各カテゴリ×各ユーザーごとに自己記録上位3件のみ保持（同スコアは最新優先）
+      const { kept: uniqueList } = enforceTop3PerUserPerMode(rawUnique, 3);
+
       // オンラインの最新レコードをローカルストレージ (hirame_leaderboard) にもマージ統合！
-      mergeOnlineEntriesToLocal(uniqueList);
+      mergeOnlineEntriesToLocal(rawUnique);
 
       // キャッシュ更新
       try {

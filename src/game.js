@@ -3,7 +3,7 @@ import { buildRankingPayload } from './app.js';
 import { sound } from './audio.js';
 import { t, getLocalizedTitle, getCurrentLang, getDefaultAnonymousName, translations } from './i18n.js';
 import confetti from 'canvas-confetti';
-import { submitScoreToOnline, migrateLocalScoresToOnline, getDeletedRankingIds, addDeletedRankingIds } from './ranking_api.js';
+import { submitScoreToOnline, migrateLocalScoresToOnline, getDeletedRankingIds, addDeletedRankingIds, enforceTop3PerUserPerMode, deleteScoreFromOnline } from './ranking_api.js';
 
 export const DEFAULT_PLAYER_TITLES = [
   { minScore: 15000, title: "魚神" },
@@ -2408,53 +2408,30 @@ export class Game {
 
     list.push(entry);
 
-    // 1プレイヤーごとに「最良3つ＋最悪3つの計最大6つ（同一スコアは1つのみ）」に整理
-    const playerGroups = new Map();
-    for (const item of list) {
-      const pKey = item.internal_user_id || item.name || 'anonymous';
-      if (!playerGroups.has(pKey)) {
-        playerGroups.set(pKey, []);
-      }
-      playerGroups.get(pKey).push(item);
-    }
-
-    const trimmedList = [];
-    for (const items of playerGroups.values()) {
-      // スコア降順にソート
-      items.sort((a, b) => b.score - a.score);
-
-      // 同一ポイント（重複）は1つのみ保持（maxComboが高い方を優先）
-      const uniqueScoreMap = new Map();
-      for (const it of items) {
-        if (!uniqueScoreMap.has(it.score)) {
-          uniqueScoreMap.set(it.score, it);
-        } else {
-          const existing = uniqueScoreMap.get(it.score);
-          if ((it.maxCombo || 0) > (existing.maxCombo || 0)) {
-            uniqueScoreMap.set(it.score, it);
-          }
-        }
-      }
-
-      const uniqueList = Array.from(uniqueScoreMap.values());
-      if (uniqueList.length <= 6) {
-        trimmedList.push(...uniqueList);
-      } else {
-        const top3 = uniqueList.slice(0, 3);
-        const bottom3 = uniqueList.slice(-3);
-        trimmedList.push(...top3, ...bottom3);
-      }
-    }
-
-    trimmedList.sort((a, b) => b.score - a.score);
+    // 各カテゴリ(mode)×各ユーザーごとに「自己記録上位3件（同スコアは最新で上書き）」に整理
+    const { kept: trimmedList, removed: displacedList } = enforceTop3PerUserPerMode(list, 3);
     localStorage.setItem('hirame_leaderboard', JSON.stringify(trimmedList));
 
-    // オンライン世界ランキングAPIへ非同期で自動送信（完全バックグラウンド）
-    try {
-      submitScoreToOnline(entry).catch(err => {
-        console.warn('[Ranking] Online submit background error:', err);
+    // 4位以下または古い同スコア記録になったエントリーは削除IDへ記録＆オンラインからも削除
+    const displacedIds = displacedList.map(x => x.id).filter(Boolean);
+    if (displacedIds.length > 0) {
+      addDeletedRankingIds(displacedIds);
+      displacedList.forEach(item => {
+        if (item?.id && !String(item.id).startsWith('mock_')) {
+          deleteScoreFromOnline(item.id, item.internal_user_id || '').catch(() => {});
+        }
       });
-    } catch (e) {}
+    }
+
+    // 今回の記録が上位3件に残った場合のみオンライン世界ランキングへ送信
+    const isEntryKept = trimmedList.some(x => x.id === entry.id);
+    if (isEntryKept) {
+      try {
+        submitScoreToOnline(entry).catch(err => {
+          console.warn('[Ranking] Online submit background error:', err);
+        });
+      } catch (e) {}
+    }
 
     return trimmedList;
   }
@@ -2533,39 +2510,8 @@ export class Game {
       return true;
     });
 
-    // 表示時にも1プレイヤーあたり最良3つ＋最悪3つの最大6つ（重複スコアは1つ）に正規化
-    const playerGroups = new Map();
-    for (const item of filtered) {
-      const pKey = item.internal_user_id || item.name || 'anonymous';
-      if (!playerGroups.has(pKey)) playerGroups.set(pKey, []);
-      playerGroups.get(pKey).push(item);
-    }
-
-    const normalized = [];
-    for (const items of playerGroups.values()) {
-      items.sort((a, b) => b.score - a.score);
-      const uniqueScoreMap = new Map();
-      for (const it of items) {
-        if (!uniqueScoreMap.has(it.score)) {
-          uniqueScoreMap.set(it.score, it);
-        } else {
-          const existing = uniqueScoreMap.get(it.score);
-          if ((it.maxCombo || 0) > (existing.maxCombo || 0)) {
-            uniqueScoreMap.set(it.score, it);
-          }
-        }
-      }
-      const uniqueList = Array.from(uniqueScoreMap.values());
-      if (uniqueList.length <= 6) {
-        normalized.push(...uniqueList);
-      } else {
-        const top3 = uniqueList.slice(0, 3);
-        const bottom3 = uniqueList.slice(-3);
-        normalized.push(...top3, ...bottom3);
-      }
-    }
-
-    return normalized.sort((a, b) => b.score - a.score);
+    // 各カテゴリ×各ユーザーごとに自己記録上位3件のみ表示（同スコアは最新優先）
+    return enforceTop3PerUserPerMode(filtered, 3).kept;
   }
 
   // ユーザー自身によるランキング記録削除
