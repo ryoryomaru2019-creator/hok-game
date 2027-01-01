@@ -287,6 +287,7 @@ export const translations = {
     quickRetry: "재시작",
     ranking: "🏆 세계 랭킹",
     rankingShort: "세계 랭킹",
+    fullscreenToggle: "⛶ 전체 화면 전환",
     music: "BGM / 스트리밍 음원",
     musicPromo: "Core Tune에서 각 스트리밍 플랫폼을 통해 배포 중!",
     musicListen: "🎵 탑재 BGM 감상하기 (LinkCore)",

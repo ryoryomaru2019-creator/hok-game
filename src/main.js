@@ -1124,7 +1124,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   // 設定保存トースト通知ユーティリティ
   let saveToastTimer = null;
-  const showSettingsToast = (msg = '✓ 設定を保存しました') => {
+  function showSettingsToast(msg = '✓ 設定を保存しました') {
     if (!dom.settingsSaveToast) return;
     dom.settingsSaveToast.textContent = msg;
     dom.settingsSaveToast.classList.add('show');

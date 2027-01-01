@@ -1,4 +1,4 @@
-import { FISH_TYPES, DEFAULT_CHARACTER_SETTINGS, DEFAULT_AMBIENT_CONFIG, DEFAULT_BUCKETS, DEFAULT_SILHOUETTE_CONFIG, DEFAULT_START_CONFIG, DEFAULT_BAIT_CONFIG, DEFAULT_TEXT_CONFIG, Fish, AmbientFish, Bait, getSpeciesCategory, isTargetForMode } from './fish.js';
+import { FISH_TYPES, DEFAULT_CHARACTER_SETTINGS, DEFAULT_AMBIENT_CONFIG, DEFAULT_AMBIENT_PRESETS, DEFAULT_BUCKETS, DEFAULT_SILHOUETTE_CONFIG, DEFAULT_START_CONFIG, DEFAULT_BAIT_CONFIG, DEFAULT_TEXT_CONFIG, Fish, AmbientFish, Bait, getSpeciesCategory, isTargetForMode, computeViewportScale } from './fish.js';
 import { buildRankingPayload } from './app.js';
 import { sound } from './audio.js';
 import { t, getLocalizedTitle, getCurrentLang, getDefaultAnonymousName, translations } from './i18n.js';
@@ -805,6 +805,14 @@ export class Game {
             }
           };
         }
+        // キャラクタースタジオで追加されたカスタムキャラ設定も欠落させず保持
+        if (parsed.characters && typeof parsed.characters === 'object') {
+          for (const [k, v] of Object.entries(parsed.characters)) {
+            if (!characters[k] && v && typeof v === 'object') {
+              characters[k] = { ...v };
+            }
+          }
+        }
 
         const baseTitle = JSON.parse(JSON.stringify(DEFAULT_TITLE_SCREEN));
         const mergedTitle = {
@@ -901,24 +909,38 @@ export class Game {
             ...defAmb.sparks,
             ...(pAmb.sparks || {})
           },
-          presets: Array.isArray(pAmb.presets)
-            ? pAmb.presets
-            : JSON.parse(JSON.stringify(defAmb.presets || []))
+          presets: (() => {
+            const baseList = Array.isArray(pAmb.presets)
+              ? JSON.parse(JSON.stringify(pAmb.presets))
+              : JSON.parse(JSON.stringify(defAmb.presets || DEFAULT_AMBIENT_PRESETS));
+            // 新規追加された標準プリセット（正月プリセット等）が未登録なら自動補完
+            for (const defPreset of DEFAULT_AMBIENT_PRESETS) {
+              if (!baseList.some(p => p && p.id === defPreset.id)) {
+                baseList.push(JSON.parse(JSON.stringify(defPreset)));
+              }
+            }
+            return baseList;
+          })()
         };
 
         return {
-          timeLimitSec: parsed.timeLimitSec !== undefined ? Number(parsed.timeLimitSec) : 60,
+          timeLimitSec: 60,
           targetFishCount: 40,
           speedMultiplier: 1.0,
           eventScoreThreshold: 150,
           lifetimeSec: 6,
           minTargetThreshold: 2,
           refillTargetCount: 6,
+          dispersionRate: 0.5,
+          randomTurnRate: 0.02,
+          collisionRepulsion: 0,
+          ...parsed,
+          timeLimitSec: parsed.timeLimitSec !== undefined ? Number(parsed.timeLimitSec) : 60,
           gameBalanceUnified: parsed.gameBalanceUnified !== undefined ? parsed.gameBalanceUnified : false,
           modeConfigs: parsed.modeConfigs || {
-            karei: { timeLimitSec: 60, ...DEFAULT_CHARACTER_SETTINGS },
-            hirame: { timeLimitSec: 60, ...DEFAULT_CHARACTER_SETTINGS },
-            hirai: { timeLimitSec: 60, ...DEFAULT_CHARACTER_SETTINGS }
+            karei: { timeLimitSec: 60, characters: JSON.parse(JSON.stringify(DEFAULT_CHARACTER_SETTINGS)) },
+            hirame: { timeLimitSec: 60, characters: JSON.parse(JSON.stringify(DEFAULT_CHARACTER_SETTINGS)) },
+            hirai: { timeLimitSec: 60, characters: JSON.parse(JSON.stringify(DEFAULT_CHARACTER_SETTINGS)) }
           },
           buckets: parsed.buckets || JSON.parse(JSON.stringify(DEFAULT_BUCKETS)),
           playerTitles: parsed.playerTitles || DEFAULT_PLAYER_TITLES,
@@ -944,7 +966,10 @@ export class Game {
             ...JSON.parse(JSON.stringify(DEFAULT_TEXT_CONFIG)),
             ...(parsed.textConfig || {})
           },
-          ...parsed,
+          silhouetteConfig: {
+            ...JSON.parse(JSON.stringify(DEFAULT_SILHOUETTE_CONFIG)),
+            ...(parsed.silhouetteConfig || {})
+          },
           titleScreen: mergedTitle,
           modeSelectScreen: mergedModeSelect,
           characters
@@ -962,11 +987,14 @@ export class Game {
       lifetimeSec: 6,
       minTargetThreshold: 3,
       refillTargetCount: 3,
+      dispersionRate: 0.5,
+      randomTurnRate: 0.02,
+      collisionRepulsion: 0,
       gameBalanceUnified: false,
       modeConfigs: {
-        karei: { timeLimitSec: 60, ...DEFAULT_CHARACTER_SETTINGS },
-        hirame: { timeLimitSec: 60, ...DEFAULT_CHARACTER_SETTINGS },
-        hirai: { timeLimitSec: 60, ...DEFAULT_CHARACTER_SETTINGS }
+        karei: { timeLimitSec: 60, characters: JSON.parse(JSON.stringify(DEFAULT_CHARACTER_SETTINGS)) },
+        hirame: { timeLimitSec: 60, characters: JSON.parse(JSON.stringify(DEFAULT_CHARACTER_SETTINGS)) },
+        hirai: { timeLimitSec: 60, characters: JSON.parse(JSON.stringify(DEFAULT_CHARACTER_SETTINGS)) }
       },
       buckets: JSON.parse(JSON.stringify(DEFAULT_BUCKETS)),
       playerTitles: DEFAULT_PLAYER_TITLES,
@@ -991,28 +1019,29 @@ export class Game {
     const mode = this.mode || 'karei';
     const baseChars = this.devConfig.characters || JSON.parse(JSON.stringify(DEFAULT_CHARACTER_SETTINGS));
 
-    // モード別設定が存在すれば、対象モードのキャラクター設定とパラメーターを優先マージ
-    const modeCfg = this.devConfig.modeConfigs?.[mode] || {};
-    const modeChars = (this.devConfig.gameBalanceUnified === false && modeCfg.characters)
-      ? modeCfg.characters
-      : (modeCfg.characters || baseChars);
+    // ゲームバランス統一(ON: gameBalanceUnified !== false)の場合は共通設定を優先し、
+    // 個別モード設定(OFF: gameBalanceUnified === false)の場合のみ modeConfigs[mode] で上書き
+    const usePerMode = this.devConfig.gameBalanceUnified === false;
+    const modeCfg = usePerMode ? (this.devConfig.modeConfigs?.[mode] || {}) : {};
+    const modeChars = (usePerMode && modeCfg.characters) ? modeCfg.characters : baseChars;
 
     const merged = {};
     for (const [id, def] of Object.entries(baseChars)) {
+      const mOv = (usePerMode && modeChars[id]) ? modeChars[id] : {};
       merged[id] = {
         ...def,
-        ...(modeChars[id] || {}),
+        ...mOv,
         spawnCondition: {
           ...(def.spawnCondition || {}),
-          ...(modeChars[id]?.spawnCondition || {})
+          ...(mOv.spawnCondition || {})
         },
         ambientTrigger: {
           ...(def.ambientTrigger || {}),
-          ...(modeChars[id]?.ambientTrigger || {})
+          ...(mOv.ambientTrigger || {})
         },
         silhouetteConfig: {
           ...(def.silhouetteConfig || DEFAULT_SILHOUETTE_CONFIG),
-          ...(modeChars[id]?.silhouetteConfig || {})
+          ...(mOv.silhouetteConfig || {})
         }
       };
     }
@@ -1022,16 +1051,16 @@ export class Game {
 
     return {
       ...this.devConfig,
-      ...modeCfg,
-      timeLimitSec: Number(modeCfg.timeLimitSec ?? this.devConfig.timeLimitSec ?? 60),
-      targetFishCount: modeCfg.targetFishCount || this.devConfig.targetFishCount || 40,
-      minTargetThreshold: modeCfg.minTargetThreshold ?? this.devConfig.minTargetThreshold ?? 2,
-      refillTargetCount: modeCfg.refillTargetCount ?? this.devConfig.refillTargetCount ?? 6,
-      speedMultiplier: modeCfg.speedMultiplier || this.devConfig.speedMultiplier || 1.0,
-      lifetimeSec: modeCfg.lifetimeSec || this.devConfig.lifetimeSec || 6.0,
+      ...(usePerMode ? modeCfg : {}),
+      timeLimitSec: Number((usePerMode ? modeCfg.timeLimitSec : undefined) ?? this.devConfig.timeLimitSec ?? 60),
+      targetFishCount: (usePerMode ? modeCfg.targetFishCount : undefined) || this.devConfig.targetFishCount || 40,
+      minTargetThreshold: (usePerMode ? modeCfg.minTargetThreshold : undefined) ?? this.devConfig.minTargetThreshold ?? 2,
+      refillTargetCount: (usePerMode ? modeCfg.refillTargetCount : undefined) ?? this.devConfig.refillTargetCount ?? 6,
+      speedMultiplier: (usePerMode ? modeCfg.speedMultiplier : undefined) || this.devConfig.speedMultiplier || 1.0,
+      lifetimeSec: (usePerMode ? modeCfg.lifetimeSec : undefined) || this.devConfig.lifetimeSec || 6.0,
       characters: merged,
       buckets: this.devConfig.buckets || DEFAULT_BUCKETS,
-      silhouetteConfig: modeCfg.silhouetteConfig || this.devConfig.silhouetteConfig || JSON.parse(JSON.stringify(DEFAULT_SILHOUETTE_CONFIG))
+      silhouetteConfig: (usePerMode ? modeCfg.silhouetteConfig : undefined) || this.devConfig.silhouetteConfig || JSON.parse(JSON.stringify(DEFAULT_SILHOUETTE_CONFIG))
     };
   }
 
@@ -1137,8 +1166,14 @@ export class Game {
           if (charCfg.role) fish.role = charCfg.role;
           if (charCfg.sizeScale != null) {
             fish.sizeScale = charCfg.sizeScale;
-            fish.width = (fish.baseWidth || 66) * fish.sizeScale;
-            fish.height = (fish.baseHeight || 44) * fish.sizeScale;
+            const vScale = fish.viewportScale || computeViewportScale({
+              width: this.canvas.width,
+              height: this.canvas.height,
+              safeTop: this.safeTop,
+              safeBottom: this.safeBottom
+            });
+            fish.width = (fish.baseWidth || 66) * fish.sizeScale * vScale;
+            fish.height = (fish.baseHeight || 44) * fish.sizeScale * vScale;
           }
           if (charCfg.speedMultiplier != null) {
             const oldMult = fish.speedMultiplier || 1.0;
@@ -1333,9 +1368,10 @@ export class Game {
     this.renderer.addFloatingText(bannerText, this.canvas.width * 0.5, this.canvas.height * 0.35, "#facc15", 34);
     if (feverCfg.confettiEnabled !== false) {
       confetti({
-        particleCount: 50,
-        spread: 90,
-        origin: { x: 0.5, y: 0.4 }
+        particleCount: 28,
+        spread: 85,
+        origin: { x: 0.5, y: 0.4 },
+        disableForReducedMotion: true
       });
     }
 
@@ -1372,6 +1408,20 @@ export class Game {
   setSafeBounds(safeTop, safeBottom) {
     this.safeTop = safeTop;
     this.safeBottom = safeBottom;
+    const bounds = {
+      width: this.canvas?.width || 390,
+      height: this.canvas?.height || 780,
+      safeTop,
+      safeBottom
+    };
+    if (this.renderer) {
+      this.renderer.viewportScale = computeViewportScale(bounds);
+    }
+    if (Array.isArray(this.fishes)) {
+      for (let i = 0; i < this.fishes.length; i++) {
+        this.fishes[i].applyViewportScale?.(bounds);
+      }
+    }
   }
 
   // キャラクター別の画面内生息数を集計
@@ -1870,7 +1920,7 @@ export class Game {
       if (fish.pendingInks && fish.pendingInks.length > 0) {
         while (fish.pendingInks.length > 0) {
           const ink = fish.pendingInks.pop();
-          this.renderer.addInkCloud(ink.x, ink.y);
+          this.renderer.addInkCloud(ink.x, ink.y, ink.count || 6);
         }
       }
       
@@ -1970,14 +2020,14 @@ export class Game {
     // タップ位置を記録（タコ・イカが近寄る用）
     this.lastTapPos = { x, y, time: Date.now() };
 
-    // クリックされた魚を判定（シルエットになっていない通常表示の魚を最優先、次いで手前の魚）
+    // クリックされた魚を判定（描画と同じくシルエット魚を奥、通常表示の魚を最前面として優先判定）
     const sortedFishes = [...this.fishes]
       .filter(f => !f.isCaptured)
       .sort((a, b) => {
-        const aSil = (a.depth > 0.55);
-        const bSil = (b.depth > 0.55);
+        const aSil = !!a.isSilhouetteActive || (a.depth > 0.55);
+        const bSil = !!b.isSilhouetteActive || (b.depth > 0.55);
         if (aSil !== bSil) {
-          return aSil ? 1 : -1; // 非シルエット（鮮明な魚）を優先して最前面判定
+          return aSil ? 1 : -1;
         }
         return a.depth - b.depth;
       });
@@ -2023,7 +2073,7 @@ export class Game {
       const burstColor = isIncrease ? '#38bdf8' : '#94a3b8';
       const label = isIncrease ? `🫧 背景演出 +${pct}%!` : `🫧 背景演出 -${pct}%!`;
       this.renderer.addFloatingText(label, fish.x, Math.max(this.safeTop + 20, fish.y - 30), burstColor, 20);
-      for (let i = 0; i < 15; i++) {
+      for (let i = 0; i < 2; i++) {
         this.renderer.addSplash(
           fish.x + (Math.random() - 0.5) * (fish.width || 40),
           fish.y + (Math.random() - 0.5) * (fish.height || 40),

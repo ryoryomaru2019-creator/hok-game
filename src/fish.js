@@ -43,6 +43,24 @@ export function getSpeciesCategory(type) {
 }
 
 /**
+ * どのスマホ・タブレット・PC・ブラウザ拡大率・縦横回転でも
+ * 画面（有効水槽エリア）に対するターゲット魚・お邪魔キャラの大きさ比率を統一する標準ビューポートスケール
+ * - 基準: 標準スマホ (約390×844 CSS px / 有効水槽 約390×450 => 幾何平均 420px) を 1.0x とする
+ */
+export function computeViewportScale(bounds) {
+  const w = Math.max(240, Number(bounds?.width) || 390);
+  const h = Math.max(240, Number(bounds?.height) || 780);
+  const top = bounds?.safeTop !== undefined ? Number(bounds.safeTop) : h * 0.16;
+  const bot = bounds?.safeBottom !== undefined ? Number(bounds.safeBottom) : h * 0.72;
+  const playH = Math.max(140, bot - top);
+  const geomMean = Math.sqrt(w * playH);
+  const areaScale = geomMean / 420;
+  const shortSideCap = Math.min(w, playH * 1.35) / 295;
+  const raw = Math.min(areaScale, shortSideCap);
+  return Math.max(0.62, Math.min(2.35, raw));
+}
+
+/**
  * 各ゲームモードにおけるターゲット対象判定
  * ・カレイ派モード: 「バケツA（カレイ）」所属魚種
  * ・ヒラメ派モード: 「バケツB（ヒラメ）」所属魚種
@@ -50,14 +68,17 @@ export function getSpeciesCategory(type) {
  * ・ぶーちゃん: 全モードでボーナスターゲット
  */
 export function isTargetForMode(type, mode, devConfig = null) {
+  const usePerMode = devConfig?.gameBalanceUnified === false;
   // 1. スペシャルキャラ（ぶーちゃん）は明示的にdisturber指定されない限り全モードでターゲット
   if (type === FISH_TYPES.BOO_CHAN) {
-    const bCfg = devConfig?.modeConfigs?.[mode]?.characters?.[type] || devConfig?.characters?.[type];
+    const bCfg = (usePerMode ? devConfig?.modeConfigs?.[mode]?.characters?.[type] : null) || devConfig?.characters?.[type];
     return bCfg?.role !== 'disturber';
   }
 
-  // 2. モード別のキャラクター設定を取得（各モード設定を優先）
-  const modeChars = devConfig?.modeConfigs?.[mode]?.characters || devConfig?.characters;
+  // 2. モード別のキャラクター設定を取得（ゲームバランス統一ON時は共通設定を優先）
+  const modeChars = (usePerMode && devConfig?.modeConfigs?.[mode]?.characters)
+    ? devConfig.modeConfigs[mode].characters
+    : devConfig?.characters;
 
   const charCfg = modeChars?.[type];
 
@@ -571,14 +592,20 @@ export class AmbientFish {
   constructor(w, h) {
     this.x = Math.random() * w;
     this.y = Math.random() * (h * 0.7);
-    this.speed = 1.2 + Math.random() * 1.5;
+    this.baseSpeed = 1.2 + Math.random() * 1.5;
     this.angle = Math.random() * Math.PI * 2;
-    this.size = 8 + Math.random() * 4;
+    this.baseSize = 8 + Math.random() * 4;
+    const vScale = computeViewportScale({ width: w, height: h });
+    this.size = this.baseSize * vScale;
+    this.speed = this.baseSpeed * Math.pow(vScale, 0.7);
   }
 
   update(bounds) {
-    this.x += Math.cos(this.angle) * this.speed;
-    this.y += Math.sin(this.angle) * this.speed;
+    const vScale = computeViewportScale(bounds);
+    this.size = this.baseSize * vScale;
+    const spd = this.baseSpeed * Math.pow(vScale, 0.7);
+    this.x += Math.cos(this.angle) * spd;
+    this.y += Math.sin(this.angle) * spd;
     if (Math.random() < 0.02) {
       this.angle += (Math.random() - 0.5) * 0.5;
     }
@@ -653,8 +680,10 @@ export class Fish {
       this.baseWidth = 75;
       this.baseHeight = 75;
     }
-    this.width = this.baseWidth * this.sizeScale;
-    this.height = this.baseHeight * this.sizeScale;
+    this.viewportScale = computeViewportScale(bounds);
+    this.speedViewportScale = Math.pow(this.viewportScale, 0.72);
+    this.width = this.baseWidth * this.sizeScale * this.viewportScale;
+    this.height = this.baseHeight * this.sizeScale * this.viewportScale;
 
     // 出現位置・方向の決定 (出現条件 origin パラメータ対応: 海底、奥、左、右、上、ランダム)
     const reqOrigin = options.origin || 'default';
@@ -860,6 +889,15 @@ export class Fish {
     }
   }
 
+  // 画面リサイズ・回転・タブレット/スマホ比率変更時に既存魚のサイズ比率を即時同期
+  applyViewportScale(bounds) {
+    if (this.isCaptured) return;
+    this.viewportScale = computeViewportScale(bounds);
+    this.speedViewportScale = Math.pow(this.viewportScale, 0.72);
+    this.width = this.baseWidth * this.sizeScale * this.viewportScale;
+    this.height = this.baseHeight * this.sizeScale * this.viewportScale;
+  }
+
   // イカ専用: スミを吐きながら超高速ジェットで画面外へ逃走
   jetInkEscape(bounds) {
     this.state = 'squid_ink_escape';
@@ -868,10 +906,11 @@ export class Fish {
     this.inkTimer = 0;
     const toLeft = this.x < bounds.width * 0.5;
     this.heading = toLeft ? -1 : 1;
-    this.vx = this.heading * 18.0 * 0.15 * this.speedMultiplier;
-    this.vy = (Math.random() - 0.5) * 2.5;
+    const vSpd = this.speedViewportScale || 1.0;
+    this.vx = this.heading * 18.0 * 0.15 * this.speedMultiplier * vSpd;
+    this.vy = (Math.random() - 0.5) * 2.5 * vSpd;
     if (!this.pendingInks) this.pendingInks = [];
-    this.pendingInks.push({ x: this.x, y: this.y });
+    this.pendingInks.push({ x: this.x, y: this.y, count: 6 });
   }
 
   setGameMode(mode) {
@@ -975,16 +1014,17 @@ export class Fish {
   }
 
   update(bounds, otherFishes, baits, ambientFishes, recentTapPos = null) {
-    // イカのスミ吐き超高速ジェット逃走
+    // イカのスミ吐き超高速ジェット逃走 (過剰スミ生成によるGPU負荷を防止しつつ迫力を維持)
     if (this.state === 'squid_ink_escape') {
       this.x += this.vx;
       this.y += this.vy;
       this.inkTimer = (this.inkTimer || 0) + 1;
-      if (this.inkTimer % 3 === 0) {
+      if (this.inkTimer % 6 === 0 && this.inkTimer <= 48) {
         if (!this.pendingInks) this.pendingInks = [];
         this.pendingInks.push({
-          x: this.x - this.heading * 26,
-          y: this.y + (Math.random() - 0.5) * 10
+          x: this.x - this.heading * (this.width * 0.42),
+          y: this.y + (Math.random() - 0.5) * 10,
+          count: 2
         });
       }
       if (this.x < -this.width * 2 || this.x > bounds.width + this.width * 2) {
@@ -1069,13 +1109,16 @@ export class Fish {
 
     // ===== 3. 餌への接近＆食事判定（退場中の魚も餌に気付いて急行！） =====
     let nearestBait = null;
-    let minDist = 1400; // 画面全体の餌を確実に感知
-    for (const bait of baits) {
+    let minDistSq = 2400 * 2400; // 大画面タブレットでも画面全体の餌を確実に感知（平方根不要の二乗距離比較）
+    for (let bi = 0; bi < baits.length; bi++) {
+      const bait = baits[bi];
       if (bait.isFinished) continue;
       if (this.canEatBait(bait)) {
-        const d = Math.hypot(bait.x - this.x, bait.y - this.y);
-        if (d < minDist) {
-          minDist = d;
+        const bdx = bait.x - this.x;
+        const bdy = bait.y - this.y;
+        const dSq = bdx * bdx + bdy * bdy;
+        if (dSq < minDistSq) {
+          minDistSq = dSq;
           nearestBait = bait;
         }
       }
@@ -1279,37 +1322,37 @@ export class Fish {
       }
     }
 
-    // 魚同士のまばら度・ソーシャルディスタンス（まばら度設定連動）
+    // 魚同士のまばら度・ソーシャルディスタンス（フィーバー時の70〜100匹でも軽い高速AABB事前棄却＋二乗距離比較）
     const dispersion = this.dispersionRate !== undefined ? this.dispersionRate : (this.devConfig?.dispersionRate ?? 0.5);
-    if (dispersion > 0 && this.state === 'swimming') {
-      for (const other of otherFishes) {
-        if (other === this || other.isCaptured || other.isDead || other.state !== 'swimming') continue;
-        const dx = this.x - other.x;
-        const dy = this.y - other.y;
-        const dist = Math.hypot(dx, dy);
-        // 魚の体長に応じたパーソナルスペース
-        const personalSpace = (this.width + other.width) * 0.6 * (0.5 + dispersion * 0.8);
-        if (dist > 0 && dist < personalSpace) {
-          const push = ((personalSpace - dist) / personalSpace) * dispersion * 0.12;
-          this.vx += (dx / dist) * push;
-          this.vy += (dy / dist) * push * 0.5;
-        }
-      }
-    }
-
-    // 魚同士の衝突反発処理（しきい値設定連動: 0なら優雅に通過、>0なら反発インパルス）
     const repulsion = this.collisionRepulsion !== undefined ? this.collisionRepulsion : 0;
-    if (repulsion > 0 && this.state === 'swimming') {
-      for (const other of otherFishes) {
+    if ((dispersion > 0 || repulsion > 0) && this.state === 'swimming') {
+      const dispFactor = 0.6 * (0.5 + dispersion * 0.8);
+      for (let oi = 0, len = otherFishes.length; oi < len; oi++) {
+        const other = otherFishes[oi];
         if (other === this || other.isCaptured || other.isDead || other.state !== 'swimming') continue;
         const dx = this.x - other.x;
+        const sumW = this.width + other.width;
+        const personalSpace = dispersion > 0 ? sumW * dispFactor : 0;
+        const minD = repulsion > 0 ? sumW * 0.35 : 0;
+        const maxRange = personalSpace > minD ? personalSpace : minD;
+        if (dx >= maxRange || dx <= -maxRange) continue;
         const dy = this.y - other.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        const minD = (this.width + other.width) * 0.35;
-        if (dist > 0 && dist < minD) {
+        if (dy >= maxRange || dy <= -maxRange) continue;
+
+        const distSq = dx * dx + dy * dy;
+        if (distSq <= 0.0001 || distSq >= maxRange * maxRange) continue;
+        const dist = Math.sqrt(distSq);
+        const invDist = 1 / dist;
+
+        if (dispersion > 0 && dist < personalSpace) {
+          const push = ((personalSpace - dist) / personalSpace) * dispersion * 0.12;
+          this.vx += dx * invDist * push;
+          this.vy += dy * invDist * push * 0.5;
+        }
+        if (repulsion > 0 && dist < minD) {
           const push = ((minD - dist) / minD) * repulsion * 0.4;
-          this.vx += (dx / dist) * push;
-          this.vy += (dy / dist) * push;
+          this.vx += dx * invDist * push;
+          this.vy += dy * invDist * push;
         }
       }
     }
@@ -1444,89 +1487,92 @@ export class Fish {
     }
   }
 
-  // --- タコ・イカAI (すばしっこくタップ位置やターゲットに被る) ---
+  // --- タコ・イカAI (すばしっこくタップ位置やターゲットに被る・配列生成ゼロ高速化) ---
   updateDisturberAI(bounds, otherFishes, recentTapPos) {
     let targetX = null;
     let targetY = null;
+    const vSpd = this.speedViewportScale || 1.0;
 
     // タップ位置への急行 (直近1.5秒以内のタップがあれば最優先で近寄る)
     if (recentTapPos && (Date.now() - recentTapPos.time < 1500)) {
       targetX = recentTapPos.x;
       targetY = recentTapPos.y;
     } else {
-      // 周囲の未捕獲ターゲット（カレイ・ヒラメ・漢字キャラ）を探して重なるように移動
-      const targets = otherFishes.filter(f =>
-        !f.isCaptured && f.state !== 'squid_ink_escape' &&
-        (f.targetCategory === 'hirame' || f.targetCategory === 'karei')
-      );
-      if (targets.length > 0) {
-        let closest = null;
-        let cDist = 9999;
-        for (const t of targets) {
-          const d = Math.hypot(t.x - this.x, t.y - this.y);
-          if (d < cDist) {
-            cDist = d;
-            closest = t;
-          }
+      // 周囲の未捕獲ターゲットを配列割り当てなしで最速検索
+      let closest = null;
+      let cDistSq = Infinity;
+      for (let i = 0, len = otherFishes.length; i < len; i++) {
+        const f = otherFishes[i];
+        if (f.isCaptured || f.state === 'squid_ink_escape') continue;
+        if (f.targetCategory !== 'hirame' && f.targetCategory !== 'karei') continue;
+        const dx = f.x - this.x;
+        const dy = f.y - this.y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < cDistSq) {
+          cDistSq = dSq;
+          closest = f;
         }
-        if (closest) {
-          targetX = closest.x;
-          targetY = closest.y;
-        }
+      }
+      if (closest) {
+        targetX = closest.x;
+        targetY = closest.y;
       }
     }
 
     if (targetX !== null && targetY !== null) {
       const dx = targetX - this.x;
       const dy = targetY - this.y;
-      const dist = Math.hypot(dx, dy);
+      const hoverR = 22 * (this.viewportScale || 1.0);
+      const distSq = dx * dx + dy * dy;
 
-      if (dist > 22) {
+      if (distSq > hoverR * hoverR) {
         // すばしっこい急行ダッシュ
         const angle = Math.atan2(dy, dx);
-        const spd = (this.type === FISH_TYPES.SQUID ? 4.0 : 3.0) * 0.15 * this.speedMultiplier;
+        const spd = (this.type === FISH_TYPES.SQUID ? 4.0 : 3.0) * 0.15 * this.speedMultiplier * vSpd;
         this.vx = Math.cos(angle) * spd;
         this.vy = Math.sin(angle) * spd;
         this.heading = dx > 0 ? 1 : -1;
       } else {
         // ターゲットの上でぴったりホバリングして邪魔する
-        this.vx = (Math.random() - 0.5) * 0.2;
-        this.vy = (Math.random() - 0.5) * 0.2;
+        this.vx = (Math.random() - 0.5) * 0.2 * vSpd;
+        this.vy = (Math.random() - 0.5) * 0.2 * vSpd;
       }
     } else {
       this.updateGenericAI(bounds);
     }
   }
 
-  // --- エイAI (ゆっくりと左右中心、旋回少なくターゲットに被る) ---
+  // --- エイAI (ゆっくりと左右中心、旋回少なくターゲットに被る・配列生成ゼロ高速化) ---
   updateStingrayAI(bounds, otherFishes) {
-    // 旋回は極力少なく、左右の水平巡航がメイン
-    const glideSpeed = 1.0 * 0.7 * this.speedMultiplier;
+    const vSpd = this.speedViewportScale || 1.0;
+    const glideSpeed = 1.0 * 0.7 * this.speedMultiplier * vSpd;
     this.vx = this.heading * glideSpeed;
 
-    // X軸が近いターゲット魚を探し、そのY座標（水深）に合わせてゆっくり覆いかぶさる
-    const targets = otherFishes.filter(f =>
-      !f.isCaptured &&
-      (f.targetCategory === 'hirame' || f.targetCategory === 'karei') &&
-      Math.abs(f.x - this.x) < 220
-    );
+    const searchX = 220 * (this.viewportScale || 1.0);
+    let target = null;
+    for (let i = 0, len = otherFishes.length; i < len; i++) {
+      const f = otherFishes[i];
+      if (f.isCaptured) continue;
+      if (f.targetCategory !== 'hirame' && f.targetCategory !== 'karei') continue;
+      if (Math.abs(f.x - this.x) < searchX) {
+        target = f;
+        break;
+      }
+    }
 
-    if (targets.length > 0) {
-      const target = targets[0];
+    if (target) {
       const dy = target.y - this.y;
-      // ゆっくりターゲットの高さに合わせる
-      this.vy = Math.sign(dy) * Math.min(Math.abs(dy) * 0.04, 0.3);
+      this.vy = Math.sign(dy) * Math.min(Math.abs(dy) * 0.04, 0.3 * vSpd);
       this.depth += (target.depth - this.depth) * 0.03;
     } else {
-      // 緩やかな波打ち上下動
-      this.vy = Math.sin(this.finCycle * 0.4) * 0.15;
+      this.vy = Math.sin(this.finCycle * 0.4) * 0.15 * vSpd;
     }
   }
 
   // --- ヒラメAI ---
   updateHirameAI(bounds, ambientFishes) {
     if (this.stateTimer <= 0) {
-      this.vx = this.heading * (1.1 + Math.random() * 0.7) * 0.85 * this.speedMultiplier;
+      this.vx = this.heading * (1.1 + Math.random() * 0.7) * 0.85 * this.speedMultiplier * (this.speedViewportScale || 1.0);
       this.stateTimer = 90 + Math.random() * 60;
     }
   }
@@ -1534,14 +1580,14 @@ export class Fish {
   // --- カレイAI ---
   updateKareiAI(bounds) {
     if (this.stateTimer <= 0) {
-      this.vx = this.heading * (1.0 + Math.random() * 0.6) * 0.85 * this.speedMultiplier;
+      this.vx = this.heading * (1.0 + Math.random() * 0.6) * 0.85 * this.speedMultiplier * (this.speedViewportScale || 1.0);
       this.stateTimer = 90 + Math.random() * 60;
     }
   }
 
   updateGenericAI(bounds) {
     if (this.stateTimer <= 0) {
-      this.vx = this.heading * (1.1 + Math.random() * 0.7) * 0.85 * this.speedMultiplier;
+      this.vx = this.heading * (1.1 + Math.random() * 0.7) * 0.85 * this.speedMultiplier * (this.speedViewportScale || 1.0);
       this.stateTimer = 90 + Math.random() * 60;
     }
   }

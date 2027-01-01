@@ -1,7 +1,7 @@
 // Admin Tool Logic: Judgment Simulator & Vector Character Studio
 import { StudioApp } from './studio/studioApp.js';
 import { GameRenderer, getFishEyeOffset } from './renderer.js';
-import { FISH_TYPES, DEFAULT_CHARACTER_SETTINGS, DEFAULT_AMBIENT_CONFIG, DEFAULT_AMBIENT_TRIGGER, DEFAULT_AMBIENT_PRESETS, DEFAULT_SPAWN_CONDITION, DEFAULT_BUCKETS, DEFAULT_START_CONFIG, DEFAULT_BAIT_CONFIG, DEFAULT_SILHOUETTE_CONFIG, DEFAULT_TEXT_CONFIG } from './fish.js';
+import { FISH_TYPES, DEFAULT_CHARACTER_SETTINGS, DEFAULT_AMBIENT_CONFIG, DEFAULT_AMBIENT_TRIGGER, DEFAULT_AMBIENT_PRESETS, DEFAULT_SPAWN_CONDITION, DEFAULT_BUCKETS, DEFAULT_START_CONFIG, DEFAULT_BAIT_CONFIG, DEFAULT_SILHOUETTE_CONFIG, DEFAULT_TEXT_CONFIG, computeViewportScale } from './fish.js';
 import { sound } from './audio.js';
 import { DEFAULT_PLAYER_TITLES, DEFAULT_X_SHARE_TEMPLATE, DEFAULT_X_SHARE_TEMPLATES, DEFAULT_TITLE_SCREEN, DEFAULT_MODE_SELECT_SCREEN, DEFAULT_BGM_BANNER_CONFIG, DEFAULT_CHARACTER_LORE, DEFAULT_CHAOS_FEVER_CONFIG, normalizeCharacterLore, applyTextCustomStyles } from './game.js';
 import { t } from './i18n.js';
@@ -6714,12 +6714,34 @@ window.addEventListener('DOMContentLoaded', () => {
       } else if (type === FISH_TYPES.AJI_OPEN) {
         baseW = 54;
         baseH = 36;
+      } else if (type === FISH_TYPES.OCTOPUS) {
+        baseW = 70;
+        baseH = 65;
+      } else if (type === FISH_TYPES.SQUID) {
+        baseW = 60;
+        baseH = 85;
+      } else if (type === FISH_TYPES.SHITABIRAME) {
+        baseW = 105;
+        baseH = 34;
+      } else if (type === FISH_TYPES.BOO_CHAN) {
+        baseW = 85;
+        baseH = 55;
+      } else if (type === FISH_TYPES.KANJI_HIRAME || type === FISH_TYPES.KANJI_KAREI_1 || type === FISH_TYPES.KANJI_KAREI_2) {
+        baseW = 75;
+        baseH = 75;
       }
 
+      const simVScale = computeViewportScale({
+        width: simCanvas?.width || 520,
+        height: simCanvas?.height || 420,
+        safeTop: 30,
+        safeBottom: (simCanvas?.height || 420) * 0.85
+      });
       this.baseWidth = baseW;
       this.baseHeight = baseH;
-      this.width = baseW * this.sizeScale;
-      this.height = baseH * this.sizeScale;
+      this.viewportScale = simVScale;
+      this.width = baseW * this.sizeScale * simVScale;
+      this.height = baseH * this.sizeScale * simVScale;
 
       this.x = 40 + Math.random() * (simCanvas.width - 80);
       this.y = 50 + Math.random() * (simCanvas.height - 110);
@@ -11536,9 +11558,9 @@ window.addEventListener('DOMContentLoaded', () => {
             timestamp,
             bgmConfig: currentConfig.bgmConfig,
             bgmBannerConfig: currentConfig.bgmBannerConfig,
-            bgmVolume: currentConfig.bgmVolume,
-            seVolume: currentConfig.seVolume,
-            masterVolume: currentConfig.masterVolume,
+            bgmVolume: currentConfig.bgmVolume ?? sound.bgmVolume,
+            seVolume: currentConfig.seVolume ?? sound.seVolume,
+            masterVolume: currentConfig.masterVolume ?? sound.masterVolume,
             bgmPlaylist: sound.getPlaylist?.() || []
           };
           break;
@@ -11623,6 +11645,12 @@ window.addEventListener('DOMContentLoaded', () => {
             case 'params':
               if (data.characters) currentConfig.characters = data.characters;
               if (data.modeConfigs) currentConfig.modeConfigs = data.modeConfigs;
+              if (data.timeLimitSec !== undefined) currentConfig.timeLimitSec = data.timeLimitSec;
+              if (data.maxScreenFishes !== undefined) currentConfig.maxScreenFishes = data.maxScreenFishes;
+              if (data.gameBalanceUnified !== undefined) currentConfig.gameBalanceUnified = data.gameBalanceUnified;
+              if (data.activeConfigMode !== undefined) currentConfig.activeConfigMode = data.activeConfigMode;
+              if (data.eventScoreThreshold !== undefined) currentConfig.eventScoreThreshold = data.eventScoreThreshold;
+              if (data.lockedCharacters) currentConfig.lockedCharacters = data.lockedCharacters;
               if (data.speedMultiplier !== undefined) currentConfig.speedMultiplier = data.speedMultiplier;
               if (data.lifetimeSec !== undefined) currentConfig.lifetimeSec = data.lifetimeSec;
               if (data.minTargetThreshold !== undefined) currentConfig.minTargetThreshold = data.minTargetThreshold;
@@ -11648,18 +11676,27 @@ window.addEventListener('DOMContentLoaded', () => {
               if (data.bgmVolume !== undefined) {
                 currentConfig.bgmVolume = data.bgmVolume;
                 try { sound.setBgmVolume(data.bgmVolume); } catch (e) { }
+                if (adminBgmVol) adminBgmVol.value = data.bgmVolume;
+                if (adminBgmVolVal) adminBgmVolVal.innerText = `${Math.round(data.bgmVolume * 100)} %`;
               }
               if (data.seVolume !== undefined) {
                 currentConfig.seVolume = data.seVolume;
                 try { sound.setSeVolume(data.seVolume); } catch (e) { }
+                if (adminSeVol) adminSeVol.value = data.seVolume;
+                if (adminSeVolVal) adminSeVolVal.innerText = `${Math.round(data.seVolume * 100)} %`;
               }
               if (data.masterVolume !== undefined) {
                 currentConfig.masterVolume = data.masterVolume;
                 try { sound.setMasterVolume(data.masterVolume); } catch (e) { }
+                if (adminMasterVol) adminMasterVol.value = data.masterVolume;
+                if (adminMasterVolVal) adminMasterVolVal.innerText = `${Math.round(data.masterVolume * 100)} %`;
               }
               if (Array.isArray(data.bgmPlaylist) && data.bgmPlaylist.length > 0) {
-                sound.setPlaylist(data.bgmPlaylist);
-                localStorage.setItem('hirame_bgm_playlist', JSON.stringify(data.bgmPlaylist));
+                if (typeof sound.applyRemotePlaylist === 'function') {
+                  sound.applyRemotePlaylist(data.bgmPlaylist);
+                } else {
+                  sound.setPlaylist(data.bgmPlaylist);
+                }
               }
               if (typeof window.renderPlaylistItems === 'function') window.renderPlaylistItems();
               if (typeof window.syncBgmBannerUI === 'function') window.syncBgmBannerUI();

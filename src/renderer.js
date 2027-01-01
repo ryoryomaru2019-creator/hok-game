@@ -1,8 +1,144 @@
-import { FISH_TYPES } from './fish.js';
+import { FISH_TYPES, computeViewportScale } from './fish.js';
 import { pointsToSvgPath } from './studio/pathUtils.js';
 import { resolveRigTransforms } from './studio/animator.js';
 import { getAllBasePresets } from './studio/model.js';
 import { t } from './i18n.js';
+
+const MAX_INK_CLOUDS = 72;
+const MAX_PARTICLES = 160;
+const MAX_FLOATING_TEXTS = 40;
+const RIG_POSE_STEPS = 64;
+
+/**
+ * パーツの Path2D・サブパスバッチをキャッシュして毎フレームの SVG文字列生成・Path2D構築コストをゼロ化
+ */
+function getCachedPartPath2D(part) {
+  if (!part || !part.points || part.points.length < 2) return null;
+  if (
+    part._cachedPath2D &&
+    part._cachedPointsRef === part.points &&
+    part._cachedPointsLen === part.points.length &&
+    part._cachedClosed === part.closed
+  ) {
+    return part._cachedPath2D;
+  }
+  const d = pointsToSvgPath(part.points, part.closed);
+  const p2d = new Path2D(d);
+  part._cachedPath2D = p2d;
+  part._cachedPointsRef = part.points;
+  part._cachedPointsLen = part.points.length;
+  part._cachedClosed = part.closed;
+  return p2d;
+}
+
+function getCachedSubPathBatches(part) {
+  if (!part || !part.subPaths || part.subPaths.length === 0) return null;
+  if (
+    part._cachedSubBatches &&
+    part._cachedSubPathsRef === part.subPaths &&
+    part._cachedSubPathsLen === part.subPaths.length
+  ) {
+    return part._cachedSubBatches;
+  }
+  const groupMap = new Map();
+  for (const sub of part.subPaths) {
+    if (!sub) continue;
+    const fill = sub.fill || 'none';
+    const stroke = (sub.stroke && sub.stroke !== 'none') ? sub.stroke : 'none';
+    const sw = sub.strokeWidth || 1;
+    const key = `${fill}|${stroke}|${sw}`;
+    let batch = groupMap.get(key);
+    if (!batch) {
+      batch = { fill, stroke, strokeWidth: sw, path2d: new Path2D() };
+      groupMap.set(key, batch);
+    }
+    if (sub.type === 'circle') {
+      const r = sub.r || 0;
+      if (r > 0) {
+        batch.path2d.moveTo(sub.cx + r, sub.cy);
+        batch.path2d.arc(sub.cx, sub.cy, r, 0, Math.PI * 2);
+      }
+    } else if (sub.type === 'polygon' && sub.points && sub.points.length > 0) {
+      batch.path2d.moveTo(sub.points[0].x, sub.points[0].y);
+      for (let i = 1; i < sub.points.length; i++) {
+        batch.path2d.lineTo(sub.points[i].x, sub.points[i].y);
+      }
+      batch.path2d.closePath();
+    }
+  }
+  const batches = Array.from(groupMap.values());
+  part._cachedSubBatches = batches;
+  part._cachedSubPathsRef = part.subPaths;
+  part._cachedSubPathsLen = part.subPaths.length;
+  return batches;
+}
+
+function getCachedSortedParts(char) {
+  if (!char || !char.parts) return [];
+  if (
+    char._cachedSortedParts &&
+    char._cachedPartsRef === char.parts &&
+    char._cachedPartsLen === char.parts.length
+  ) {
+    return char._cachedSortedParts;
+  }
+  const sorted = [...char.parts].sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+  char._cachedSortedParts = sorted;
+  char._cachedPartsRef = char.parts;
+  char._cachedPartsLen = char.parts.length;
+  return sorted;
+}
+
+function getCachedRigTransforms(char, clip, normTime) {
+  if (!char || !char.parts) return new Map();
+  // スタジオ編集中はリアルタイム性を優先し、ゲーム中は64段階量子化キャッシュで70匹同時描画をO(1)化
+  const step = Math.min(RIG_POSE_STEPS - 1, Math.max(0, Math.round(normTime * (RIG_POSE_STEPS - 1))));
+  if (!char._rigPoseCache || char._rigPoseClipRef !== clip || char._rigPosePartsRef !== char.parts) {
+    char._rigPoseCache = new Array(RIG_POSE_STEPS);
+    char._rigPoseClipRef = clip;
+    char._rigPosePartsRef = char.parts;
+  }
+  let pose = char._rigPoseCache[step];
+  if (!pose) {
+    pose = resolveRigTransforms(char.parts, clip, step / (RIG_POSE_STEPS - 1));
+    char._rigPoseCache[step] = pose;
+  }
+  return pose;
+}
+
+function invalidateCharRenderCache(char) {
+  if (!char || typeof char !== 'object') return;
+  char._naturalSize = null;
+  char._cachedSortedParts = null;
+  char._rigPoseCache = null;
+  if (Array.isArray(char.parts)) {
+    for (const p of char.parts) {
+      if (p && typeof p === 'object') {
+        p._cachedPath2D = null;
+        p._cachedSubBatches = null;
+      }
+    }
+  }
+}
+
+function createPrebakedInkSprite() {
+  if (typeof document === 'undefined') return null;
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const gCtx = c.getContext('2d');
+  const half = size / 2;
+  const grad = gCtx.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0, 'rgba(15, 23, 42, 1)');
+  grad.addColorStop(0.68, 'rgba(15, 23, 42, 0.82)');
+  grad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+  gCtx.fillStyle = grad;
+  gCtx.beginPath();
+  gCtx.arc(half, half, half, 0, Math.PI * 2);
+  gCtx.fill();
+  return c;
+}
 
 /**
  * キャラクタースタジオ製ベクターキャラクターの自然なバウンディングボックスを算出
@@ -77,6 +213,9 @@ export class GameRenderer {
     this.particles = [];
     this.bgImageElement = null;
     this.bgImageLoadedSrc = '';
+    this.viewportScale = 1.0;
+    this._inkSpriteCanvas = createPrebakedInkSprite();
+    this._fishSortBuf = [];
     
     // キャラクタースタジオ連携カスタムキャラクター (単体および全魚種ロスター)
     this.customCharacter = null;
@@ -99,6 +238,7 @@ export class GameRenderer {
   }
 
   setCustomCharacter(char) {
+    if (char) invalidateCharRenderCache(char);
     this.customCharacter = char;
     if (char && char.id) {
       this.customCharacters.set(char.id, char);
@@ -108,15 +248,26 @@ export class GameRenderer {
   setCustomCharacters(roster) {
     if (!roster) return;
     if (Array.isArray(roster)) {
-      roster.forEach(c => { if (c && c.id) this.customCharacters.set(c.id, c); });
+      roster.forEach(c => {
+        if (c && c.id) {
+          invalidateCharRenderCache(c);
+          this.customCharacters.set(c.id, c);
+        }
+      });
     } else if (typeof roster === 'object') {
-      Object.values(roster).forEach(c => { if (c && c.id) this.customCharacters.set(c.id, c); });
+      Object.values(roster).forEach(c => {
+        if (c && c.id) {
+          invalidateCharRenderCache(c);
+          this.customCharacters.set(c.id, c);
+        }
+      });
     }
   }
 
   resize(width, height) {
     this.canvas.width = width;
     this.canvas.height = height;
+    this.viewportScale = computeViewportScale({ width, height });
     this.initBackgroundEffects();
   }
 
@@ -165,39 +316,57 @@ export class GameRenderer {
   }
 
   addFloatingText(text, x, y, color = '#ffffff', fontSize = 24) {
+    const vScale = this.viewportScale || 1.0;
+    if (this.floatingTexts.length >= MAX_FLOATING_TEXTS) {
+      this.floatingTexts.shift();
+    }
     this.floatingTexts.push({
       text,
       x,
       y,
-      vy: -1.8,
+      vy: -1.8 * Math.pow(vScale, 0.5),
       alpha: 1.0,
       color,
-      fontSize
+      fontSize: Math.round(fontSize * Math.max(0.85, Math.min(1.45, Math.pow(vScale, 0.45))))
     });
   }
 
-  addInkCloud(x, y) {
-    for (let i = 0; i < 12; i++) {
+  addInkCloud(x, y, count = 7) {
+    const vScale = this.viewportScale || 1.0;
+    const puffCount = Math.max(1, Math.min(10, count));
+    // 上限超過時は古い薄れたスミから順に入れ替えてGPUオーバードローを防止
+    const overflow = (this.inkClouds.length + puffCount) - MAX_INK_CLOUDS;
+    if (overflow > 0) {
+      this.inkClouds.splice(0, overflow);
+    }
+    const spread = 32 * vScale;
+    for (let i = 0; i < puffCount; i++) {
       this.inkClouds.push({
-        x: x + (Math.random() - 0.5) * 30,
-        y: y + (Math.random() - 0.5) * 30,
-        radius: 25 + Math.random() * 35,
+        x: x + (Math.random() - 0.5) * spread,
+        y: y + (Math.random() - 0.5) * spread,
+        radius: (26 + Math.random() * 34) * vScale,
         alpha: 0.85,
-        growth: 0.6 + Math.random() * 0.4
+        growth: (0.55 + Math.random() * 0.35) * vScale
       });
     }
   }
 
   addSplash(x, y, color = '#7dd3fc') {
-    for (let i = 0; i < 15; i++) {
+    const vScale = this.viewportScale || 1.0;
+    const count = 10;
+    const overflow = (this.particles.length + count) - MAX_PARTICLES;
+    if (overflow > 0) {
+      this.particles.splice(0, overflow);
+    }
+    for (let i = 0; i < count; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const speed = 2 + Math.random() * 4;
+      const speed = (2 + Math.random() * 4) * Math.pow(vScale, 0.6);
       this.particles.push({
         x,
         y,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        radius: 2 + Math.random() * 4,
+        radius: (2 + Math.random() * 4) * Math.pow(vScale, 0.65),
         color,
         alpha: 1.0
       });
@@ -208,6 +377,12 @@ export class GameRenderer {
     const ctx = this.ctx;
     const w = this.canvas.width;
     const h = this.canvas.height;
+    this.viewportScale = computeViewportScale({
+      width: w,
+      height: h,
+      safeTop: gameState?.safeTop,
+      safeBottom: gameState?.safeBottom
+    });
 
     // 1. 背景グラデーション & 背景PNG画像
     this.renderOceanBackground(w, h, gameState);
@@ -230,9 +405,12 @@ export class GameRenderer {
     // 7. 撒かれた餌
     this.renderBaits(gameState?.baits);
 
-    // 8. メインの魚たち (シルエットの魚は奥、通常表示の魚は最前面に優先描画)
+    // 8. メインの魚たち (再利用バッファで毎フレームの配列生成コストを削減)
     const fishes = gameState?.fishes || [];
-    const sortedFishes = [...fishes].sort((a, b) => {
+    const buf = this._fishSortBuf;
+    buf.length = fishes.length;
+    for (let i = 0; i < fishes.length; i++) buf[i] = fishes[i];
+    buf.sort((a, b) => {
       const aSil = !!a.isSilhouetteActive || (a.depth > 0.55);
       const bSil = !!b.isSilhouetteActive || (b.depth > 0.55);
       if (aSil !== bSil) {
@@ -240,11 +418,11 @@ export class GameRenderer {
       }
       return b.depth - a.depth;
     });
-    for (const fish of sortedFishes) {
-      this.renderFish(fish);
+    for (let i = 0; i < buf.length; i++) {
+      this.renderFish(buf[i]);
     }
 
-    // 9. タコの墨エフェクト
+    // 9. タコ・イカの墨エフェクト
     this.renderInkClouds();
 
     // 10. パーティクル
@@ -261,7 +439,8 @@ export class GameRenderer {
       ctx.lineWidth = 10 + 6 * pulse;
       ctx.strokeRect(0, 0, w, h);
 
-      // 上部にミニバナー
+      // 上部にミニバナー (fillStyle未設定バグを修正)
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
       ctx.fillRect(0, 0, w, 28);
       ctx.font = 'bold 14px sans-serif';
       ctx.textAlign = 'center';
@@ -600,6 +779,7 @@ export class GameRenderer {
         ctx.fill();
         ctx.restore();
       }
+      ctx.restore();
     }
 
     // 季節・カスタム背景プリセット (ハロウィン 🎃👻 やスタジオカスタムオブジェクト)
@@ -609,11 +789,41 @@ export class GameRenderer {
   // 背景キャッシュ・エフェクト状態の強制リセット（設定更新時にスマホ等でも即座に再描画させる）
   resetAmbientCache() {
     this.customAmbientMap = {};
+    this._emojiStampCache = new Map();
     this.bgImageLoadedSrc = null;
     this.bgImageObj = null;
     if (typeof this.initBackgroundEffects === 'function') {
       this.initBackgroundEffects();
     }
+  }
+
+  _getEmojiStamp(icon, sizePx, isWhiteTranslucent) {
+    if (typeof document === 'undefined') return null;
+    if (!this._emojiStampCache) this._emojiStampCache = new Map();
+    const roundedSize = Math.max(14, Math.min(96, Math.round(sizePx)));
+    const key = `${icon}|${roundedSize}|${isWhiteTranslucent ? 1 : 0}`;
+    if (this._emojiStampCache.has(key)) return this._emojiStampCache.get(key);
+
+    const pad = isWhiteTranslucent ? 14 : 6;
+    const dim = roundedSize + pad * 2;
+    const c = document.createElement('canvas');
+    c.width = dim;
+    c.height = dim;
+    const eCtx = c.getContext('2d');
+    eCtx.font = `${roundedSize}px sans-serif`;
+    eCtx.textAlign = 'center';
+    eCtx.textBaseline = 'middle';
+    if (isWhiteTranslucent) {
+      eCtx.shadowColor = '#ffffff';
+      eCtx.shadowBlur = 8;
+      try { eCtx.filter = 'grayscale(100%) brightness(170%)'; } catch (e) {}
+    }
+    eCtx.fillText(icon || '👻', dim / 2, dim / 2);
+    if (this._emojiStampCache.size > 64) {
+      this._emojiStampCache.clear();
+    }
+    this._emojiStampCache.set(key, c);
+    return c;
   }
 
   renderCustomAmbientPresets(gameState, ambCfg, surge) {
@@ -639,10 +849,12 @@ export class GameRenderer {
     const w = this.canvas.width;
     const h = this.canvas.height;
 
+    const vScale = this.viewportScale || 1.0;
     for (const p of activePresets) {
       const isSurge = surge?.active && surge.targetPresets?.includes(p.id);
       const mult = isSurge ? (surge.multiplier || 1.0) : 1.0;
       const targetCount = Math.max(1, Math.round((p.count || 5) * mult));
+      const baseDrawSize = (p.icon ? 26 : 32) * vScale;
 
       if (!this.customAmbientMap[p.id]) {
         this.customAmbientMap[p.id] = [];
@@ -658,7 +870,7 @@ export class GameRenderer {
           vx: (Math.random() - 0.5) * 0.6 * (p.speed || 1.0),
           vy: -0.2 - Math.random() * 0.4 * (p.speed || 1.0),
           wobble: Math.random() * Math.PI * 2,
-          size: p.icon ? 26 : 32
+          size: baseDrawSize
         });
       }
 
@@ -666,6 +878,7 @@ export class GameRenderer {
       const countToDraw = Math.min(list.length, targetCount);
       for (let i = 0; i < countToDraw; i++) {
         const obj = list[i];
+        obj.size = baseDrawSize;
         obj.x += obj.vx;
         obj.y += obj.vy;
         obj.wobble += 0.03;
@@ -699,15 +912,15 @@ export class GameRenderer {
             studioOverride: p.studioModel
           }, 0.5);
         } else {
-          ctx.font = `${obj.size}px sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          if (p.isWhiteTranslucent) {
-            ctx.shadowColor = '#ffffff';
-            ctx.shadowBlur = 10;
-            ctx.filter = 'grayscale(100%) brightness(170%)';
+          const stamp = this._getEmojiStamp(p.icon || '👻', obj.size, !!p.isWhiteTranslucent);
+          if (stamp) {
+            ctx.drawImage(stamp, curX - stamp.width * 0.5, obj.y - stamp.height * 0.5);
+          } else {
+            ctx.font = `${obj.size}px sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(p.icon || '👻', curX, obj.y);
           }
-          ctx.fillText(p.icon || '👻', curX, obj.y);
         }
         ctx.restore();
       }
@@ -718,10 +931,12 @@ export class GameRenderer {
   renderBaits(baits) {
     if (!baits || !baits.length) return;
     const ctx = this.ctx;
+    const vScale = this.viewportScale || 1.0;
     for (const bait of baits) {
       if (bait.isFinished) continue;
       ctx.save();
       ctx.translate(bait.x, bait.y);
+      ctx.scale(vScale, vScale);
       if (bait.alpha !== undefined) {
         ctx.globalAlpha = Math.max(0, Math.min(1, bait.alpha));
       }
@@ -927,32 +1142,31 @@ export class GameRenderer {
     const cycle = (fish.finCycle || fish.swimCycle || 0) % (Math.PI * 2);
     const normTime = Math.max(0, Math.min(1, cycle / (Math.PI * 2)));
 
-    const transforms = resolveRigTransforms(char.parts, clip, normTime);
-    const sortedParts = [...char.parts].sort((a, b) => a.zIndex - b.zIndex);
+    const transforms = getCachedRigTransforms(char, clip, normTime);
+    const sortedParts = getCachedSortedParts(char);
 
     // キャラクタースタジオ座標系をゲーム内 fish.width / fish.height に等比スケーリング
-    // これによりタコなど正方形に近いキャラも縦横比が歪まず正確に描画される
     const nat = getCharacterNaturalSize(char);
     const scale = Math.min(fish.width / nat.width, fish.height / nat.height);
 
     ctx.save();
     ctx.scale(scale, scale);
 
-    for (const part of sortedParts) {
-      // 「塗り」が「なし」の場合はシルエットを透明に、「あり」のときは黒藍影でしっかり表示
+    for (let pi = 0; pi < sortedParts.length; pi++) {
+      const part = sortedParts[pi];
       const fill = part.style?.fill || part.fill || 'none';
       const hasFill = fill !== 'none' && fill !== 'transparent' && fill !== '';
       if (!hasFill) continue;
 
       if (part.type === 'text' || part.text) {
-        const t = transforms.get(part.id) || { tx: 0, ty: 0, rot: 0, sx: 1, sy: 1, op: 1 };
+        const tr = transforms.get(part.id) || { tx: 0, ty: 0, rot: 0, sx: 1, sy: 1, op: 1 };
         const px = part.pivot?.x || 0;
         const py = part.pivot?.y || 0;
         ctx.save();
-        ctx.translate(t.tx || 0, t.ty || 0);
+        ctx.translate(tr.tx || 0, tr.ty || 0);
         ctx.translate(px, py);
-        ctx.rotate(((t.rot || 0) * Math.PI) / 180);
-        ctx.scale(t.sx || 1, t.sy || 1);
+        ctx.rotate(((tr.rot || 0) * Math.PI) / 180);
+        ctx.scale(tr.sx || 1, tr.sy || 1);
         ctx.translate(-px, -py);
 
         const text = part.text || part.textLabel || '';
@@ -970,27 +1184,23 @@ export class GameRenderer {
         continue;
       }
 
-      if (!part.points || part.points.length < 2) continue;
+      const p2d = getCachedPartPath2D(part);
+      if (!p2d) continue;
 
-      const t = transforms.get(part.id) || { tx: 0, ty: 0, rot: 0, sx: 1, sy: 1, op: 1 };
+      const tr = transforms.get(part.id) || { tx: 0, ty: 0, rot: 0, sx: 1, sy: 1, op: 1 };
       const px = part.pivot?.x || 0;
       const py = part.pivot?.y || 0;
 
       ctx.save();
-      ctx.translate(t.tx || 0, t.ty || 0);
+      ctx.translate(tr.tx || 0, tr.ty || 0);
       ctx.translate(px, py);
-      ctx.rotate(((t.rot || 0) * Math.PI) / 180);
-      ctx.scale(t.sx || 1, t.sy || 1);
+      ctx.rotate(((tr.rot || 0) * Math.PI) / 180);
+      ctx.scale(tr.sx || 1, tr.sy || 1);
       ctx.translate(-px, -py);
 
-      const d = pointsToSvgPath(part.points, part.closed);
-      const p2d = new Path2D(d);
-
-      // 深い海底の黒影
       ctx.fillStyle = '#0f172a';
       ctx.fill(p2d);
 
-      // 輪郭に淡い海底光のリムライト
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.3)';
       ctx.lineWidth = 1.5;
       ctx.stroke(p2d);
@@ -1048,28 +1258,28 @@ export class GameRenderer {
     const cycle = (fish.finCycle || fish.swimCycle || 0) % (Math.PI * 2);
     const normTime = Math.max(0, Math.min(1, cycle / (Math.PI * 2)));
 
-    const transforms = resolveRigTransforms(char.parts, clip, normTime);
-    const sortedParts = [...char.parts].sort((a, b) => a.zIndex - b.zIndex);
+    const transforms = getCachedRigTransforms(char, clip, normTime);
+    const sortedParts = getCachedSortedParts(char);
 
     // キャラクタースタジオ座標系をゲーム内 fish.width / fish.height に等比スケーリング
-    // これによりタコなど正方形に近いキャラも縦横比が歪まず正確に描画される
     const nat = getCharacterNaturalSize(char);
     const scale = Math.min(fish.width / nat.width, fish.height / nat.height);
 
     ctx.save();
     ctx.scale(scale, scale);
 
-    for (const part of sortedParts) {
+    for (let pi = 0; pi < sortedParts.length; pi++) {
+      const part = sortedParts[pi];
       if (!part.visible) continue;
-      const t = transforms.get(part.id) || { tx: 0, ty: 0, rot: 0, sx: 1, sy: 1, op: 1 };
+      const tr = transforms.get(part.id) || { tx: 0, ty: 0, rot: 0, sx: 1, sy: 1, op: 1 };
       const px = part.pivot?.x || 0;
       const py = part.pivot?.y || 0;
 
       ctx.save();
-      ctx.translate(t.tx || 0, t.ty || 0);
+      ctx.translate(tr.tx || 0, tr.ty || 0);
       ctx.translate(px, py);
-      ctx.rotate(((t.rot || 0) * Math.PI) / 180);
-      ctx.scale(t.sx || 1, t.sy || 1);
+      ctx.rotate(((tr.rot || 0) * Math.PI) / 180);
+      ctx.scale(tr.sx || 1, tr.sy || 1);
       ctx.translate(-px, -py);
       if (part.type === 'text' || part.text) {
         const text = part.text || part.textLabel || '';
@@ -1093,71 +1303,57 @@ export class GameRenderer {
           ctx.fillStyle = fill;
           ctx.fillText(text, 0, 0);
         }
-      } else if (part.points && part.points.length >= 2) {
-        const d = pointsToSvgPath(part.points, part.closed);
-        const p2d = new Path2D(d);
+      } else {
+        const p2d = getCachedPartPath2D(part);
+        if (p2d) {
+          const fill = part.style.fill;
+          const stroke = part.style.stroke;
+          const strokeWidth = part.style.strokeWidth || 0;
+          const strokePos = part.style.strokePosition || 'center';
 
-        const fill = part.style.fill;
-        const stroke = part.style.stroke;
-        const strokeWidth = part.style.strokeWidth || 0;
-        const strokePos = part.style.strokePosition || 'center';
+          if (fill && fill !== 'none') {
+            ctx.fillStyle = fill;
+            ctx.fill(p2d);
+          }
 
-        if (fill && fill !== 'none') {
-          ctx.fillStyle = fill;
-          ctx.fill(p2d);
-        }
-
-        if (stroke && stroke !== 'none' && strokeWidth > 0) {
-          ctx.strokeStyle = stroke;
-          if (strokePos === 'inside') {
-            ctx.save();
-            ctx.clip(p2d);
-            ctx.lineWidth = strokeWidth * 2;
-            ctx.stroke(p2d);
-            ctx.restore();
-          } else if (strokePos === 'outside') {
-            ctx.save();
-            ctx.lineWidth = strokeWidth * 2;
-            ctx.stroke(p2d);
-            if (fill && fill !== 'none') {
-              ctx.fillStyle = fill;
-              ctx.fill(p2d);
+          if (stroke && stroke !== 'none' && strokeWidth > 0) {
+            ctx.strokeStyle = stroke;
+            if (strokePos === 'inside') {
+              ctx.save();
+              ctx.clip(p2d);
+              ctx.lineWidth = strokeWidth * 2;
+              ctx.stroke(p2d);
+              ctx.restore();
+            } else if (strokePos === 'outside') {
+              ctx.save();
+              ctx.lineWidth = strokeWidth * 2;
+              ctx.stroke(p2d);
+              if (fill && fill !== 'none') {
+                ctx.fillStyle = fill;
+                ctx.fill(p2d);
+              }
+              ctx.restore();
+            } else {
+              ctx.lineWidth = strokeWidth;
+              ctx.stroke(p2d);
             }
-            ctx.restore();
-          } else {
-            ctx.lineWidth = strokeWidth;
-            ctx.stroke(p2d);
           }
         }
       }
 
-      // サブパス (斑点・牙など)
-      if (part.subPaths && part.subPaths.length > 0) {
-        for (const sub of part.subPaths) {
-          if (sub.type === 'circle') {
-            ctx.beginPath();
-            ctx.arc(sub.cx, sub.cy, sub.r, 0, Math.PI * 2);
-            ctx.fillStyle = sub.fill;
-            ctx.fill();
-            if (sub.stroke && sub.stroke !== 'none') {
-              ctx.strokeStyle = sub.stroke;
-              ctx.lineWidth = sub.strokeWidth || 1;
-              ctx.stroke();
-            }
-          } else if (sub.type === 'polygon' && sub.points) {
-            ctx.beginPath();
-            sub.points.forEach((pt, idx) => {
-              if (idx === 0) ctx.moveTo(pt.x, pt.y);
-              else ctx.lineTo(pt.x, pt.y);
-            });
-            ctx.closePath();
-            ctx.fillStyle = sub.fill;
-            ctx.fill();
-            if (sub.stroke && sub.stroke !== 'none') {
-              ctx.strokeStyle = sub.stroke;
-              ctx.lineWidth = sub.strokeWidth || 1;
-              ctx.stroke();
-            }
+      // サブパス (斑点・牙など: キャッシュ済みPath2Dで一括高速描画)
+      const subBatches = getCachedSubPathBatches(part);
+      if (subBatches && subBatches.length > 0) {
+        for (let bi = 0; bi < subBatches.length; bi++) {
+          const b = subBatches[bi];
+          if (b.fill && b.fill !== 'none') {
+            ctx.fillStyle = b.fill;
+            ctx.fill(b.path2d);
+          }
+          if (b.stroke && b.stroke !== 'none') {
+            ctx.strokeStyle = b.stroke;
+            ctx.lineWidth = b.strokeWidth;
+            ctx.stroke(b.path2d);
           }
         }
       }
@@ -2267,28 +2463,39 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  // --- 墨エフェクト ---
+  // --- 墨エフェクト (事前焼き込みオフスクリーンスプライトによる超高速描画: createRadialGradient 毎フレーム0回) ---
   renderInkClouds() {
+    if (this.inkClouds.length === 0) return;
     const ctx = this.ctx;
-    for (let i = this.inkClouds.length - 1; i >= 0; i--) {
+    const sprite = this._inkSpriteCanvas;
+    let writeIdx = 0;
+    ctx.save();
+    for (let i = 0; i < this.inkClouds.length; i++) {
       const ink = this.inkClouds[i];
       ink.radius += ink.growth;
-      ink.alpha -= 0.006;
-      if (ink.alpha <= 0) {
-        this.inkClouds.splice(i, 1);
+      ink.alpha -= 0.0085;
+      if (ink.alpha <= 0.025) {
         continue;
       }
-      ctx.save();
-      const grad = ctx.createRadialGradient(ink.x, ink.y, 0, ink.x, ink.y, ink.radius);
-      grad.addColorStop(0, `rgba(15, 23, 42, ${ink.alpha})`);
-      grad.addColorStop(0.7, `rgba(15, 23, 42, ${ink.alpha * 0.8})`);
-      grad.addColorStop(1, 'rgba(15, 23, 42, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(ink.x, ink.y, ink.radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      this.inkClouds[writeIdx++] = ink;
+      const r = ink.radius;
+      if (sprite) {
+        ctx.globalAlpha = ink.alpha;
+        ctx.drawImage(sprite, ink.x - r, ink.y - r, r * 2, r * 2);
+      } else {
+        ctx.globalAlpha = 1;
+        const grad = ctx.createRadialGradient(ink.x, ink.y, 0, ink.x, ink.y, r);
+        grad.addColorStop(0, `rgba(15, 23, 42, ${ink.alpha})`);
+        grad.addColorStop(0.7, `rgba(15, 23, 42, ${ink.alpha * 0.8})`);
+        grad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(ink.x, ink.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
+    this.inkClouds.length = writeIdx;
+    ctx.restore();
   }
 
   // --- パーティクル ---
