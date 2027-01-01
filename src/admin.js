@@ -12133,6 +12133,93 @@ window.addEventListener('DOMContentLoaded', () => {
       console.error('StudioApp initialization error:', err);
     }
   }
+
+  // ===== 起動時リモート最新設定同期 (古いlocalStorageが最新デプロイ/GAS設定を上書きするのを防止) =====
+  (async function syncAdminWithLatestRemoteState() {
+    try {
+      const bust = Date.now();
+      const [bundleRes, customRes, liveCloudCfg] = await Promise.all([
+        fetch(`./default_game_data.json?v=${bust}`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(`./custom_default_config.json?v=${bust}`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null),
+        fetchLiveConfigFromOnline().catch(() => null)
+      ]);
+
+      // カスタムキャラクター図鑑データを補完同期
+      if (bundleRes?.customRoster && typeof bundleRes.customRoster === 'object') {
+        let localRoster = {};
+        try {
+          const rawRoster = localStorage.getItem('hirame_custom_roster');
+          if (rawRoster) localRoster = JSON.parse(rawRoster) || {};
+        } catch (e) {}
+        const mergedRoster = { ...bundleRes.customRoster, ...localRoster };
+        // バンドル側で名称修正済みのキャラ(例: 漢字「豚」)は名称を最新化
+        for (const [cid, cdata] of Object.entries(bundleRes.customRoster)) {
+          if (cdata?.name && (!mergedRoster[cid] || mergedRoster[cid].name?.includes('てすと'))) {
+            mergedRoster[cid] = { ...(mergedRoster[cid] || {}), ...cdata };
+          }
+        }
+        localStorage.setItem('hirame_custom_roster', JSON.stringify(mergedRoster));
+        if (simRenderer && typeof simRenderer.setCustomCharacters === 'function') {
+          simRenderer.setCustomCharacters(mergedRoster);
+        }
+      }
+
+      const localTs = Number(currentConfig?.updatedAt || 0);
+      const bundleTs = Number(bundleRes?.devConfig?.updatedAt || (bundleRes?.exportedAt ? Date.parse(bundleRes.exportedAt) : 0)) || 0;
+      const customTs = Number(customRes?.updatedAt) || 0;
+      const cloudTs = Number(liveCloudCfg?.updatedAt || liveCloudCfg?.devConfig?.updatedAt) || 0;
+      const newestTs = Math.max(bundleTs, customTs, cloudTs);
+
+      if (newestTs <= localTs) return;
+
+      let mergedDev = { ...currentConfig };
+      if (bundleRes?.devConfig && bundleTs >= localTs) {
+        mergedDev = { ...mergedDev, ...bundleRes.devConfig };
+      }
+      if (customRes?.ambientConfig && customTs >= Math.max(bundleTs, localTs)) {
+        mergedDev = { ...mergedDev, ambientConfig: customRes.ambientConfig };
+      }
+      if (liveCloudCfg && cloudTs >= Math.max(bundleTs, customTs, localTs)) {
+        if (liveCloudCfg.devConfig) {
+          mergedDev = { ...mergedDev, ...liveCloudCfg.devConfig };
+        } else if (liveCloudCfg.ambientConfig) {
+          mergedDev = { ...mergedDev, ambientConfig: liveCloudCfg.ambientConfig };
+        }
+      }
+
+      mergedDev.updatedAt = newestTs;
+      const jsonStr = JSON.stringify(mergedDev);
+      localStorage.setItem('hirame_dev_config', jsonStr);
+      localStorage.setItem('hirame_custom_default_config', jsonStr);
+
+      let winningPlaylist = null;
+      if (Array.isArray(liveCloudCfg?.bgmPlaylist) && liveCloudCfg.bgmPlaylist.length > 0 && cloudTs >= bundleTs) {
+        winningPlaylist = liveCloudCfg.bgmPlaylist;
+      } else if (Array.isArray(bundleRes?.bgmPlaylist) && bundleRes.bgmPlaylist.length > 0) {
+        winningPlaylist = bundleRes.bgmPlaylist;
+      }
+      if (winningPlaylist && typeof sound.applyRemotePlaylist === 'function') {
+        sound.applyRemotePlaylist(winningPlaylist);
+      }
+
+      currentConfig = loadConfig();
+      if (typeof updateBalanceUI === 'function') updateBalanceUI();
+      if (typeof initStartSettingsUI === 'function') initStartSettingsUI();
+      if (typeof initBaitSettingsUI === 'function') initBaitSettingsUI();
+      if (typeof renderCharSelectPills === 'function') renderCharSelectPills();
+      if (typeof syncUIForActiveChar === 'function') syncUIForActiveChar();
+      if (typeof renderTitleTiers === 'function') renderTitleTiers();
+      if (typeof updateXShareUI === 'function') updateXShareUI();
+      if (typeof syncChaosFeverUI === 'function') syncChaosFeverUI();
+      if (typeof window.renderAmbientManager === 'function') window.renderAmbientManager();
+      if (typeof renderSimAmbientCheckboxes === 'function') renderSimAmbientCheckboxes();
+      if (typeof initSimAmbientFishes === 'function') initSimAmbientFishes();
+      if (typeof window.renderPlaylistItems === 'function') window.renderPlaylistItems();
+      if (typeof window.renderLoreManager === 'function') window.renderLoreManager();
+    } catch (err) {
+      console.debug('[AdminSync] Remote config check skipped:', err);
+    }
+  })();
 });
 
 

@@ -1823,9 +1823,10 @@ export class Game {
       }
 
       // ３条件設定のチェック判定（有効化されたチェックボックス群の達成状態を評価）
+      // ※時間条件は timeSec > 0 (秒数または61=ランダム指定あり) の場合のみ有効条件として評価（0秒=指定なしでOR判定が常時成立する不具合を防止）
       const activeConditions = [];
       if (scoreEnabled) activeConditions.push(scorePassed);
-      if (timeEnabled) activeConditions.push(timePassed);
+      if (timeEnabled && (sc.timeSec || 0) > 0) activeConditions.push(timePassed);
       if (tapEnabled) activeConditions.push(actionPassed);
 
       // 「かたほうでも達成 (matchAny)」の判定:
