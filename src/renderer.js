@@ -156,6 +156,20 @@ export function getCharacterNaturalSize(char) {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const part of char.parts) {
     if (part.visible === false) continue;
+    if (part.type === 'text' || part.text) {
+      const textStr = String(part.text || part.textLabel || '鮃');
+      const glyphCount = Math.max(1, [...textStr].length);
+      const fs = Number(part.fontSize || part.style?.fontSize || 80);
+      const sw = Number(part.style?.strokeWidth || part.strokeWidth || 0) * 2;
+      const px = part.pivot?.x || 0;
+      const py = part.pivot?.y || 0;
+      const halfW = (fs * glyphCount * 0.58) + sw;
+      const halfH = (fs * 0.58) + sw;
+      if (px - halfW < minX) minX = px - halfW;
+      if (px + halfW > maxX) maxX = px + halfW;
+      if (py - halfH < minY) minY = py - halfH;
+      if (py + halfH > maxY) maxY = py + halfH;
+    }
     if (part.points && part.points.length > 0) {
       for (const pt of part.points) {
         if (pt.x < minX) minX = pt.x;
@@ -553,14 +567,18 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // 泡 (管理コンソール設定 & キャラサージ反映)
+    // 泡 (管理コンソール設定 & プリセットのサイズ・不透明度 & キャラサージ反映)
     const bubblesCfg = ambCfg.bubbles || { enabled: true, count: 30, color: '#ffffff' };
+    const bubblePreset = (ambCfg.presets || []).find(p => p && p.id === 'bubbles');
+    const bubbleEnabled = (bubblesCfg.enabled !== false) && (!bubblePreset || bubblePreset.enabled !== false);
+    const bubbleOpacity = (bubblePreset && bubblePreset.opacity !== undefined) ? Math.max(0, Math.min(1, Number(bubblePreset.opacity))) : 0.4;
+    const bubbleSizeRatio = ((bubblePreset && Number(bubblePreset.size) > 0) ? (Number(bubblePreset.size) / 26) : 1.0) * Math.pow(this.viewportScale || 1.0, 0.5);
     const surge = gameState?.ambientSurge;
     const isSurgeBubble = surge?.active && surge.targetPresets?.includes('bubbles');
     const surgeMult = isSurgeBubble ? (surge.multiplier || 1.0) : 1.0;
 
-    if (bubblesCfg.enabled !== false && ambCfg.enabled !== false) {
-      let baseCount = bubblesCfg.count;
+    if (bubbleEnabled && bubbleOpacity > 0 && ambCfg.enabled !== false) {
+      let baseCount = bubblePreset?.count !== undefined ? bubblePreset.count : bubblesCfg.count;
       if (baseCount === 0 || baseCount === undefined) {
         baseCount = 30; // 0: ランダムデフォルト
       }
@@ -579,8 +597,8 @@ export class GameRenderer {
 
       const bubbleColor = bubblesCfg.color || '#ffffff';
       ctx.save();
-      ctx.fillStyle = this._hexToRgba(bubbleColor, 0.4);
-      ctx.strokeStyle = this._hexToRgba(bubbleColor, 0.7);
+      ctx.fillStyle = this._hexToRgba(bubbleColor, bubbleOpacity);
+      ctx.strokeStyle = this._hexToRgba(bubbleColor, Math.min(1, bubbleOpacity * 1.75));
       ctx.lineWidth = 1;
       const countToDraw = Math.min(this.bubbles.length, targetCount);
       for (let i = 0; i < countToDraw; i++) {
@@ -593,7 +611,7 @@ export class GameRenderer {
           b.x = Math.random() * w;
         }
         ctx.beginPath();
-        ctx.arc(curX, b.y, b.size, 0, Math.PI * 2);
+        ctx.arc(curX, b.y, b.size * bubbleSizeRatio, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
@@ -747,12 +765,16 @@ export class GameRenderer {
     const devCfg = gameState?.getActiveDevConfig ? gameState.getActiveDevConfig() : (gameState?.devConfig || {});
     const ambCfg = devCfg.ambientConfig || {};
     const fishCfg = ambCfg.smallFish || { enabled: true, count: 15, color: '#e0f2fe' };
+    const sfPreset = (ambCfg.presets || []).find(p => p && p.id === 'small_fish');
+    const sfEnabled = (fishCfg.enabled !== false) && (!sfPreset || sfPreset.enabled !== false);
+    const sfOpacity = (sfPreset && sfPreset.opacity !== undefined) ? Math.max(0, Math.min(1, Number(sfPreset.opacity))) : 0.7;
+    const sfSizeRatio = (sfPreset && Number(sfPreset.size) > 0) ? (Number(sfPreset.size) / 26) : 1.0;
     const surge = gameState?.ambientSurge;
     const isSurgeFish = surge?.active && surge.targetPresets?.includes('small_fish');
     const surgeMult = isSurgeFish ? (surge.multiplier || 1.0) : 1.0;
 
-    if (fishCfg.enabled !== false && ambCfg.enabled !== false) {
-      let baseCount = fishCfg.count;
+    if (sfEnabled && sfOpacity > 0 && ambCfg.enabled !== false) {
+      let baseCount = sfPreset?.count !== undefined ? sfPreset.count : fishCfg.count;
       if (baseCount === 0 || baseCount === undefined) {
         baseCount = 15; // 0: ランダムデフォルト
       }
@@ -760,21 +782,22 @@ export class GameRenderer {
 
       const fishColor = fishCfg.color || '#e0f2fe';
       ctx.save();
-      ctx.fillStyle = this._hexToRgba(fishColor, 0.7);
+      ctx.fillStyle = this._hexToRgba(fishColor, sfOpacity);
       const countToDraw = Math.min(ambientFishes ? ambientFishes.length : 0, targetCount);
       for (let i = 0; i < countToDraw; i++) {
         const af = ambientFishes[i];
+        const drawSz = af.size * sfSizeRatio;
         ctx.save();
         ctx.translate(af.x, af.y);
         ctx.rotate(af.angle);
         ctx.beginPath();
-        ctx.ellipse(0, 0, af.size, af.size * 0.35, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, drawSz, drawSz * 0.35, 0, 0, Math.PI * 2);
         ctx.fill();
         // 尾びれ
         ctx.beginPath();
-        ctx.moveTo(-af.size * 0.8, 0);
-        ctx.lineTo(-af.size * 1.3, -af.size * 0.4);
-        ctx.lineTo(-af.size * 1.3, af.size * 0.4);
+        ctx.moveTo(-drawSz * 0.8, 0);
+        ctx.lineTo(-drawSz * 1.3, -drawSz * 0.4);
+        ctx.lineTo(-drawSz * 1.3, drawSz * 0.4);
         ctx.closePath();
         ctx.fill();
         ctx.restore();
@@ -800,7 +823,7 @@ export class GameRenderer {
   _getEmojiStamp(icon, sizePx, isWhiteTranslucent) {
     if (typeof document === 'undefined') return null;
     if (!this._emojiStampCache) this._emojiStampCache = new Map();
-    const roundedSize = Math.max(14, Math.min(96, Math.round(sizePx)));
+    const roundedSize = Math.max(8, Math.min(180, Math.round(sizePx)));
     const key = `${icon}|${roundedSize}|${isWhiteTranslucent ? 1 : 0}`;
     if (this._emojiStampCache.has(key)) return this._emojiStampCache.get(key);
 
@@ -851,10 +874,17 @@ export class GameRenderer {
 
     const vScale = this.viewportScale || 1.0;
     for (const p of activePresets) {
+      const rawOpacity = (p.opacity !== undefined && p.opacity !== null)
+        ? Number(p.opacity)
+        : (p.isWhiteTranslucent ? 0.45 : 1.0);
+      const effectiveAlpha = Math.max(0, Math.min(1, Number.isNaN(rawOpacity) ? 1.0 : rawOpacity));
+      if (effectiveAlpha <= 0) continue;
+
       const isSurge = surge?.active && surge.targetPresets?.includes(p.id);
       const mult = isSurge ? (surge.multiplier || 1.0) : 1.0;
       const targetCount = Math.max(1, Math.round((p.count || 5) * mult));
-      const baseDrawSize = (p.icon ? 26 : 32) * vScale;
+      const basePx = (Number(p.size) > 0) ? Number(p.size) : (p.icon ? 26 : 32);
+      const baseDrawSize = basePx * vScale;
 
       if (!this.customAmbientMap[p.id]) {
         this.customAmbientMap[p.id] = [];
@@ -891,7 +921,7 @@ export class GameRenderer {
         if (obj.x > w + 40) obj.x = -40;
 
         ctx.save();
-        ctx.globalAlpha = p.isWhiteTranslucent ? (p.opacity || 0.45) : 1.0;
+        ctx.globalAlpha = effectiveAlpha;
 
         if (p.studioModel) {
           ctx.translate(curX, obj.y);

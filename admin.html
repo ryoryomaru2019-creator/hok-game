@@ -250,9 +250,9 @@
                         <span style="font-size:16px;">📏</span>
                         <strong style="color:#e2e8f0; font-size:13px;">一括サイズ変更:</strong>
                       </div>
-                      <input type="range" id="commonBulkScaleSlider" min="0" max="1000" step="5" value="100" class="admin-slider" style="flex:1; min-width:140px;">
+                      <input type="range" id="commonBulkScaleSlider" min="10" max="1000" step="5" value="100" class="admin-slider" style="flex:1; min-width:140px;">
                       <div style="display:flex; align-items:center; gap:4px; width:85px;">
-                        <input type="number" id="commonBulkScaleInput" class="admin-number-input" min="0" max="1000" value="100" style="width:55px; text-align:center;">
+                        <input type="number" id="commonBulkScaleInput" class="admin-number-input" min="10" max="1000" value="100" style="width:55px; text-align:center;">
                         <span style="font-size:11px; color:#94a3b8; font-weight:700;">%</span>
                       </div>
                       <span id="commonBulkScaleDisplay" class="val-pill" style="font-size:13px; font-weight:800; min-width:55px; text-align:center; background:rgba(56,189,248,0.2); color:#38bdf8;">100 %</span>
@@ -420,13 +420,16 @@
                 </div>
               </div>
 
-              <!-- キャラのサイズ (新規追加) -->
+              <!-- キャラのサイズ (個別・一括10%〜1000%完全整合) -->
               <div class="form-group">
                 <div class="label-row">
-                  <label for="charSizeScale">キャラのサイズ (倍率)</label>
-                  <span id="charSizeScaleVal" class="val-pill">1.00 x</span>
+                  <label for="charSizeScale">キャラのサイズ (倍率: 0.1x〜10.0x)</label>
+                  <div style="display:flex; align-items:center; gap:6px;">
+                    <input type="number" id="charSizeScaleNum" class="admin-number-input" min="0.1" max="10" step="0.05" value="1.0" style="width:68px; text-align:center;">
+                    <span id="charSizeScaleVal" class="val-pill">1.00 x</span>
+                  </div>
                 </div>
-                <input type="range" id="charSizeScale" min="0.5" max="2.5" step="0.05" value="1.0" class="admin-slider">
+                <input type="range" id="charSizeScale" min="0.1" max="5.0" step="0.05" value="1.0" class="admin-slider">
                 <div class="size-preset-buttons" style="display:flex; gap:6px; margin-top:6px;">
                   <button type="button" class="btn-size-preset btn-micro" data-size="0.7">0.7x (小型)</button>
                   <button type="button" class="btn-size-preset btn-micro active" data-size="1.0">1.0x (標準)</button>
@@ -3263,9 +3266,9 @@
               <span class="bulk-title">一括サイズ:</span>
             </div>
             <div class="bulk-scale-controls">
-              <input type="range" id="matrixBulkScaleSlider" min="0" max="1000" step="5" value="100" class="bulk-slider" style="width:130px;">
+              <input type="range" id="matrixBulkScaleSlider" min="10" max="1000" step="5" value="100" class="bulk-slider" style="width:130px;">
               <div class="bulk-input-wrap">
-                <input type="number" id="matrixBulkScaleInput" min="0" max="1000" step="1" value="100" class="bulk-num-input" style="width:48px;">
+                <input type="number" id="matrixBulkScaleInput" min="10" max="1000" step="1" value="100" class="bulk-num-input" style="width:48px;">
                 <span class="bulk-unit">%</span>
               </div>
               <button type="button" id="btnResetBulkScale" class="btn-micro" style="padding:2px 6px; font-size:11px;" title="100% (個別基準値) に戻します">🔄 100%</button>

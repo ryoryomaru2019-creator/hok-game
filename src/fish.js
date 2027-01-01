@@ -68,17 +68,14 @@ export function computeViewportScale(bounds) {
  * ・ぶーちゃん: 全モードでボーナスターゲット
  */
 export function isTargetForMode(type, mode, devConfig = null) {
-  const usePerMode = devConfig?.gameBalanceUnified === false;
   // 1. スペシャルキャラ（ぶーちゃん）は明示的にdisturber指定されない限り全モードでターゲット
   if (type === FISH_TYPES.BOO_CHAN) {
-    const bCfg = (usePerMode ? devConfig?.modeConfigs?.[mode]?.characters?.[type] : null) || devConfig?.characters?.[type];
+    const bCfg = devConfig?.modeConfigs?.[mode]?.characters?.[type] || devConfig?.characters?.[type];
     return bCfg?.role !== 'disturber';
   }
 
-  // 2. モード別のキャラクター設定を取得（ゲームバランス統一ON時は共通設定を優先）
-  const modeChars = (usePerMode && devConfig?.modeConfigs?.[mode]?.characters)
-    ? devConfig.modeConfigs[mode].characters
-    : devConfig?.characters;
+  // 2. 各モード(karei / hirame / hirai)ごとの役割設定を常に優先参照（モード別バケツA/B/邪魔キャラ割り当てを維持）
+  const modeChars = devConfig?.modeConfigs?.[mode]?.characters || devConfig?.characters;
 
   const charCfg = modeChars?.[type];
 
@@ -144,18 +141,18 @@ export const DEFAULT_AMBIENT_TRIGGER = {
 };
 
 export const DEFAULT_AMBIENT_PRESETS = [
-  // デフォルト
-  { id: 'bubbles', name: '泡', type: 'bubbles', category: 'デフォルト', icon: '🫧', enabled: true, count: 25, speed: 1.0 },
-  { id: 'small_fish', name: '小魚 (イワシ群)', type: 'small_fish', category: 'デフォルト', icon: '🐟', enabled: true, count: 15, speed: 1.0 },
-  // ハロウィン
-  { id: 'halloween_pumpkin', name: 'カボチャ (半透明)', type: 'custom', category: 'ハロウィン', enabled: true, icon: '🎃', count: 6, speed: 0.5, isWhiteTranslucent: true, opacity: 0.45 },
-  { id: 'halloween_ghost', name: 'オバケ (半透明)', type: 'custom', category: 'ハロウィン', enabled: true, icon: '👻', count: 6, speed: 0.7, isWhiteTranslucent: true, opacity: 0.5 },
-  // 正月プリセット
-  { id: 'newyear_kadomatsu', name: '門松', type: 'custom', category: '正月プリセット', enabled: false, icon: '🎍', count: 5, speed: 0.45, isWhiteTranslucent: false, opacity: 0.75 },
-  { id: 'newyear_shrimp', name: '海老', type: 'custom', category: '正月プリセット', enabled: false, icon: '🦐', count: 5, speed: 0.65, isWhiteTranslucent: false, opacity: 0.75 },
-  { id: 'newyear_fuji', name: '富士山', type: 'custom', category: '正月プリセット', enabled: false, icon: '🗻', count: 4, speed: 0.35, isWhiteTranslucent: false, opacity: 0.75 },
-  { id: 'newyear_hawk', name: '鷹', type: 'custom', category: '正月プリセット', enabled: false, icon: '🦅', count: 5, speed: 0.75, isWhiteTranslucent: false, opacity: 0.75 },
-  { id: 'newyear_eggplant', name: '茄子', type: 'custom', category: '正月プリセット', enabled: false, icon: '🍆', count: 5, speed: 0.55, isWhiteTranslucent: false, opacity: 0.75 }
+  // デフォルト (現在の設定をデフォルトとして維持: 泡=40%, 小魚=70%, サイズ基準26px)
+  { id: 'bubbles', name: '泡', type: 'bubbles', category: 'デフォルト', icon: '🫧', enabled: true, count: 25, speed: 1.0, size: 26, opacity: 0.4 },
+  { id: 'small_fish', name: '小魚 (イワシ群)', type: 'small_fish', category: 'デフォルト', icon: '🐟', enabled: true, count: 15, speed: 1.0, size: 26, opacity: 0.7 },
+  // ハロウィン (現在の設定をデフォルトとして維持: カボチャ=45%, オバケ=50%, サイズ26px, 白系半透明ON)
+  { id: 'halloween_pumpkin', name: 'カボチャ (半透明)', type: 'custom', category: 'ハロウィン', enabled: true, icon: '🎃', count: 6, speed: 0.5, size: 26, isWhiteTranslucent: true, opacity: 0.45 },
+  { id: 'halloween_ghost', name: 'オバケ (半透明)', type: 'custom', category: 'ハロウィン', enabled: true, icon: '👻', count: 6, speed: 0.7, size: 26, isWhiteTranslucent: true, opacity: 0.5 },
+  // 正月プリセット (現在の設定をデフォルトとして維持: 不透明度100%, サイズ26px, 白系半透明OFF)
+  { id: 'newyear_kadomatsu', name: '門松', type: 'custom', category: '正月プリセット', enabled: false, icon: '🎍', count: 5, speed: 0.45, size: 26, isWhiteTranslucent: false, opacity: 1.0 },
+  { id: 'newyear_shrimp', name: '海老', type: 'custom', category: '正月プリセット', enabled: false, icon: '🦐', count: 5, speed: 0.65, size: 26, isWhiteTranslucent: false, opacity: 1.0 },
+  { id: 'newyear_fuji', name: '富士山', type: 'custom', category: '正月プリセット', enabled: false, icon: '🗻', count: 4, speed: 0.35, size: 26, isWhiteTranslucent: false, opacity: 1.0 },
+  { id: 'newyear_hawk', name: '鷹', type: 'custom', category: '正月プリセット', enabled: false, icon: '🦅', count: 5, speed: 0.75, size: 26, isWhiteTranslucent: false, opacity: 1.0 },
+  { id: 'newyear_eggplant', name: '茄子', type: 'custom', category: '正月プリセット', enabled: false, icon: '🍆', count: 5, speed: 0.55, size: 26, isWhiteTranslucent: false, opacity: 1.0 }
 ];
 
 export const DEFAULT_AMBIENT_CONFIG = {
@@ -624,11 +621,9 @@ export class Fish {
     this.options = options;
     this.id = Math.random().toString(36).substring(2, 9);
 
-    // 個別キャラクター設定の取得 (モード別の個別設定があれば優先)
-    const modeChars = (devConfig?.gameBalanceUnified === false && devConfig?.modeConfigs?.[gameMode]?.characters)
-      ? devConfig.modeConfigs[gameMode].characters
-      : devConfig?.characters;
-    const charCfg = modeChars?.[type] || {};
+    // 個別キャラクター設定の取得 (各モードの役割・ポイントを常に優先参照)
+    const modeChars = devConfig?.modeConfigs?.[gameMode]?.characters || devConfig?.characters;
+    const charCfg = modeChars?.[type] || devConfig?.characters?.[type] || {};
 
     // 役割 ('target' or 'disturber')
     this.role = isTargetForMode(type, gameMode, devConfig) ? 'target' : 'disturber';
@@ -642,8 +637,9 @@ export class Fish {
       this.pointValue = p <= 0 ? Math.abs(p || 10) : p;
     }
 
-    // キャラのサイズ倍率 (デフォルト1.0x)
-    this.sizeScale = charCfg.sizeScale != null ? charCfg.sizeScale : (devConfig.sizeScale || 1.0);
+    // キャラのサイズ倍率 (デフォルト1.0x、0px透明魚バグ防止のため最小0.1x保証)
+    const rawScale = charCfg.sizeScale != null ? Number(charCfg.sizeScale) : (Number(devConfig.sizeScale) || 1.0);
+    this.sizeScale = Math.max(0.1, Number.isNaN(rawScale) ? 1.0 : rawScale);
 
     // スピード倍率
     this.speedMultiplier = charCfg.speedMultiplier != null ? charCfg.speedMultiplier : (devConfig.speedMultiplier || 1.0);
@@ -676,9 +672,15 @@ export class Fish {
     } else if (type === FISH_TYPES.BOO_CHAN) {
       this.baseWidth = 85;
       this.baseHeight = 55;
-    } else if (type === FISH_TYPES.KANJI_HIRAME || type === FISH_TYPES.KANJI_KAREI_1 || type === FISH_TYPES.KANJI_KAREI_2) {
-      this.baseWidth = 75;
-      this.baseHeight = 75;
+    } else if (
+      type === FISH_TYPES.KANJI_HIRAME ||
+      type === FISH_TYPES.KANJI_KAREI_1 ||
+      type === FISH_TYPES.KANJI_KAREI_2 ||
+      (charCfg.name && String(charCfg.name).includes('漢字'))
+    ) {
+      // 正方形の漢字キャラはカレイ・ヒラメの体高(44px)と視覚サイズが揃う 48×48 を基準とする
+      this.baseWidth = 48;
+      this.baseHeight = 48;
     }
     this.viewportScale = computeViewportScale(bounds);
     this.speedViewportScale = Math.pow(this.viewportScale, 0.72);

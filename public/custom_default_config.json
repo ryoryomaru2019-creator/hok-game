@@ -61,7 +61,9 @@
         "icon": "🫧",
         "enabled": true,
         "count": 25,
-        "speed": 1
+        "speed": 1,
+        "size": 26,
+        "opacity": 0.4
       },
       {
         "id": "small_fish",
@@ -71,7 +73,9 @@
         "icon": "🐟",
         "enabled": true,
         "count": 15,
-        "speed": 1
+        "speed": 1,
+        "size": 26,
+        "opacity": 0.7
       },
       {
         "id": "halloween_pumpkin",
@@ -82,6 +86,7 @@
         "icon": "🎃",
         "count": 6,
         "speed": 0.5,
+        "size": 26,
         "isWhiteTranslucent": true,
         "opacity": 0.45
       },
@@ -94,6 +99,7 @@
         "icon": "👻",
         "count": 6,
         "speed": 0.7,
+        "size": 26,
         "isWhiteTranslucent": true,
         "opacity": 0.5
       },
@@ -106,8 +112,9 @@
         "icon": "🎍",
         "count": 5,
         "speed": 0.45,
+        "size": 26,
         "isWhiteTranslucent": false,
-        "opacity": 0.75
+        "opacity": 1
       },
       {
         "id": "newyear_shrimp",
@@ -118,8 +125,9 @@
         "icon": "🦐",
         "count": 5,
         "speed": 0.65,
+        "size": 26,
         "isWhiteTranslucent": false,
-        "opacity": 0.75
+        "opacity": 1
       },
       {
         "id": "newyear_fuji",
@@ -130,8 +138,9 @@
         "icon": "🗻",
         "count": 4,
         "speed": 0.35,
+        "size": 26,
         "isWhiteTranslucent": false,
-        "opacity": 0.75
+        "opacity": 1
       },
       {
         "id": "newyear_hawk",
@@ -142,8 +151,9 @@
         "icon": "🦅",
         "count": 5,
         "speed": 0.75,
+        "size": 26,
         "isWhiteTranslucent": false,
-        "opacity": 0.75
+        "opacity": 1
       },
       {
         "id": "newyear_eggplant",
@@ -154,10 +164,11 @@
         "icon": "🍆",
         "count": 5,
         "speed": 0.55,
+        "size": 26,
         "isWhiteTranslucent": false,
-        "opacity": 0.75
+        "opacity": 1
       }
     ]
   },
-  "updatedAt": 1798699495093
+  "updatedAt": 1798829449806
 }

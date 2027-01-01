@@ -448,6 +448,7 @@ window.addEventListener('DOMContentLoaded', () => {
   // 3. 共通設定コントロール
   const btnApplyCommonToAll = document.getElementById('btnApplyCommonToAll');
   const charSizeScale = document.getElementById('charSizeScale');
+  const charSizeScaleNum = document.getElementById('charSizeScaleNum');
   const charSizeScaleVal = document.getElementById('charSizeScaleVal');
   const charCount = document.getElementById('charCount');
   const charCountVal = document.getElementById('charCountVal');
@@ -1608,11 +1609,13 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // 共通設定の反映
     if (charSizeScale && charSizeScaleVal) {
-      charSizeScale.value = cfg.sizeScale ?? 1.0;
-      charSizeScaleVal.innerText = `${(cfg.sizeScale ?? 1.0).toFixed(2)} x`;
+      const curScale = Math.max(0.1, Math.min(10.0, Number(cfg.sizeScale ?? 1.0)));
+      charSizeScale.value = Math.min(5.0, curScale);
+      if (charSizeScaleNum) charSizeScaleNum.value = curScale.toFixed(2);
+      charSizeScaleVal.innerText = `${curScale.toFixed(2)} x`;
       sizePresetButtons.forEach(btn => {
         const s = parseFloat(btn.dataset.size);
-        btn.classList.toggle('active', Math.abs(s - (cfg.sizeScale ?? 1.0)) < 0.03);
+        btn.classList.toggle('active', Math.abs(s - curScale) < 0.03);
       });
     }
 
@@ -2373,42 +2376,56 @@ window.addEventListener('DOMContentLoaded', () => {
   btnHeaderCommitToGame?.addEventListener('click', () => commitAllSettingsToGame(btnHeaderCommitToGame));
   btnMatrixCommitToGame?.addEventListener('click', () => commitAllSettingsToGame(btnMatrixCommitToGame));
 
-  // 共通設定リスナー
-  charSizeScale?.addEventListener('input', (e) => {
+  // 個別キャラサイズ変更の共通ヘルパー (_baseSizeScale と一括サイズ倍率・全モード共通設定を完全整合)
+  function applyIndividualCharSizeScale(rawVal) {
+    const s = Math.max(0.1, Math.min(10.0, Math.round((parseFloat(rawVal) || 1.0) * 100) / 100));
     const cfg = getActiveCharConfig();
-    cfg.sizeScale = parseFloat(e.target.value);
-    charSizeScaleVal.innerText = `${cfg.sizeScale.toFixed(2)} x`;
+    const ratio = currentBulkScalePercent > 0 ? (currentBulkScalePercent / 100) : 1.0;
+    const baseS = Math.max(0.05, Math.round((s / ratio) * 100) / 100);
+    cfg.sizeScale = s;
+    cfg._baseSizeScale = baseS;
+
+    // ゲームバランス統一ON時は他モードの同一キャラのサイズも同期（役割やポイントは維持）
+    if (currentConfig.gameBalanceUnified !== false && currentConfig.modeConfigs) {
+      ['karei', 'hirame', 'hirai'].forEach(m => {
+        const mChar = currentConfig.modeConfigs[m]?.characters?.[activeCharId];
+        if (mChar && !isCharLocked(activeCharId)) {
+          mChar.sizeScale = s;
+          mChar._baseSizeScale = baseS;
+        }
+      });
+    }
+
+    if (charSizeScale) charSizeScale.value = Math.min(5.0, s);
+    if (charSizeScaleNum) charSizeScaleNum.value = s.toFixed(2);
+    if (charSizeScaleVal) charSizeScaleVal.innerText = `${s.toFixed(2)} x`;
     sizePresetButtons.forEach(btn => {
-      btn.classList.toggle('active', Math.abs(parseFloat(btn.dataset.size) - cfg.sizeScale) < 0.03);
+      btn.classList.toggle('active', Math.abs(parseFloat(btn.dataset.size) - s) < 0.03);
     });
-    // 水槽シミュレーター内の魚サイズも即時更新
+
+    // 水槽シミュレーター内の魚サイズも即時更新 (viewportScale を保持)
     for (const f of simFishes) {
       if (f.type === activeCharId) {
-        f.sizeScale = cfg.sizeScale;
-        f.width = f.baseWidth * f.sizeScale;
-        f.height = f.baseHeight * f.sizeScale;
+        const vScale = f.viewportScale || 1.0;
+        f.sizeScale = s;
+        f.width = f.baseWidth * f.sizeScale * vScale;
+        f.height = f.baseHeight * f.sizeScale * vScale;
       }
     }
     saveCurrentConfigToStorage();
+  }
+
+  // 共通設定リスナー
+  charSizeScale?.addEventListener('input', (e) => {
+    applyIndividualCharSizeScale(e.target.value);
+  });
+  charSizeScaleNum?.addEventListener('change', (e) => {
+    applyIndividualCharSizeScale(e.target.value);
   });
 
   sizePresetButtons.forEach(btn => {
     btn.addEventListener('click', () => {
-      const s = parseFloat(btn.dataset.size);
-      const cfg = getActiveCharConfig();
-      cfg.sizeScale = s;
-      charSizeScale.value = s;
-      charSizeScaleVal.innerText = `${s.toFixed(2)} x`;
-      sizePresetButtons.forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      for (const f of simFishes) {
-        if (f.type === activeCharId) {
-          f.sizeScale = s;
-          f.width = f.baseWidth * f.sizeScale;
-          f.height = f.baseHeight * f.sizeScale;
-        }
-      }
-      saveCurrentConfigToStorage();
+      applyIndividualCharSizeScale(btn.dataset.size);
     });
   });
 
@@ -3984,11 +4001,17 @@ window.addEventListener('DOMContentLoaded', () => {
   const commonBulkScaleDisplay = document.getElementById('commonBulkScaleDisplay');
   const btnCommonResetBulkScale = document.getElementById('btnCommonResetBulkScale');
 
-  let currentBulkScalePercent = 100;
+  let currentBulkScalePercent = Number(currentConfig.bulkScalePercent) || 100;
+  if (matrixBulkScaleSlider) matrixBulkScaleSlider.value = currentBulkScalePercent;
+  if (matrixBulkScaleInput) matrixBulkScaleInput.value = currentBulkScalePercent;
+  if (commonBulkScaleSlider) commonBulkScaleSlider.value = currentBulkScalePercent;
+  if (commonBulkScaleInput) commonBulkScaleInput.value = currentBulkScalePercent;
+  if (commonBulkScaleDisplay) commonBulkScaleDisplay.innerText = `${currentBulkScalePercent} %`;
 
   function applyBulkScale(percent, syncControls = true) {
-    const pct = Math.max(0, Math.min(1000, parseFloat(percent) || 0));
+    const pct = Math.max(10, Math.min(1000, parseFloat(percent) || 100));
     currentBulkScalePercent = pct;
+    currentConfig.bulkScalePercent = pct;
     if (syncControls) {
       if (matrixBulkScaleSlider) matrixBulkScaleSlider.value = pct;
       if (matrixBulkScaleInput) matrixBulkScaleInput.value = pct;
@@ -3999,20 +4022,29 @@ window.addEventListener('DOMContentLoaded', () => {
 
     const allChars = getAllAvailableCharacters();
     const ratio = pct / 100;
-    const mode = matrixCurrentMode || currentConfig.activeConfigMode || 'karei';
-    const charsDict = currentConfig.modeConfigs?.[mode]?.characters;
-    if (charsDict) {
+    const activeMode = matrixCurrentMode || currentConfig.activeConfigMode || 'karei';
+    const targetModes = (currentConfig.gameBalanceUnified !== false)
+      ? ['karei', 'hirame', 'hirai']
+      : [activeMode];
+
+    for (const m of targetModes) {
+      if (currentConfig.modeConfigs?.[m]) {
+        currentConfig.modeConfigs[m].bulkScalePercent = pct;
+      }
+      const mChars = currentConfig.modeConfigs?.[m]?.characters;
+      if (!mChars) continue;
       for (const c of allChars) {
         if (isCharLocked(c.id)) continue;
-        const cfg = charsDict[c.id];
+        const cfg = mChars[c.id];
         if (!cfg) continue;
-        if (cfg._baseSizeScale === undefined) {
+        if (cfg._baseSizeScale === undefined || cfg._baseSizeScale <= 0) {
           cfg._baseSizeScale = cfg.sizeScale || 1.0;
         }
-        cfg.sizeScale = Math.round(cfg._baseSizeScale * ratio * 100) / 100;
+        cfg.sizeScale = Math.max(0.1, Math.min(10.0, Math.round(cfg._baseSizeScale * ratio * 100) / 100));
       }
     }
 
+    const charsDict = currentConfig.modeConfigs?.[activeMode]?.characters;
     // テーブル内の input[data-field="sizeScale"] を直接更新
     const sizeInputs = configMatrixTable?.querySelectorAll('input[data-field="sizeScale"]');
     sizeInputs?.forEach(inp => {
@@ -4022,20 +4054,22 @@ window.addEventListener('DOMContentLoaded', () => {
       }
     });
 
-    // テスト水槽内の魚サイズも即時反映
-    if (mode === (currentConfig.activeConfigMode || 'karei')) {
+    // テスト水槽内の魚サイズも即時反映 (viewportScale を保持)
+    if (targetModes.includes(currentConfig.activeConfigMode || 'karei')) {
+      const simChars = currentConfig.modeConfigs?.[currentConfig.activeConfigMode || 'karei']?.characters;
       for (const f of simFishes) {
-        const cfg = charsDict?.[f.type];
+        const cfg = simChars?.[f.type];
         if (cfg) {
+          const vScale = f.viewportScale || 1.0;
           f.sizeScale = cfg.sizeScale;
-          f.width = f.baseWidth * f.sizeScale;
-          f.height = f.baseHeight * f.sizeScale;
+          f.width = f.baseWidth * f.sizeScale * vScale;
+          f.height = f.baseHeight * f.sizeScale * vScale;
         }
       }
     }
 
     saveCurrentConfigToStorage();
-    if (activeCharId && mode === (currentConfig.activeConfigMode || 'karei')) {
+    if (activeCharId && targetModes.includes(currentConfig.activeConfigMode || 'karei')) {
       syncUIForActiveChar();
     }
   }
@@ -6726,9 +6760,14 @@ window.addEventListener('DOMContentLoaded', () => {
       } else if (type === FISH_TYPES.BOO_CHAN) {
         baseW = 85;
         baseH = 55;
-      } else if (type === FISH_TYPES.KANJI_HIRAME || type === FISH_TYPES.KANJI_KAREI_1 || type === FISH_TYPES.KANJI_KAREI_2) {
-        baseW = 75;
-        baseH = 75;
+      } else if (
+        type === FISH_TYPES.KANJI_HIRAME ||
+        type === FISH_TYPES.KANJI_KAREI_1 ||
+        type === FISH_TYPES.KANJI_KAREI_2 ||
+        (charCfg.name && String(charCfg.name).includes('漢字'))
+      ) {
+        baseW = 48;
+        baseH = 48;
       }
 
       const simVScale = computeViewportScale({
@@ -10272,6 +10311,17 @@ window.addEventListener('DOMContentLoaded', () => {
             if (p.type === 'bubbles') p.icon = '🫧';
             else if (p.type === 'small_fish') p.icon = '🐟';
           }
+          // 既存プリセットのサイズ・不透明度デフォルト補完（現在の設定値をそのまま初期値として保持）
+          if (p.size === undefined || Number(p.size) <= 0) {
+            p.size = 26;
+          }
+          if (p.opacity === undefined || p.opacity === null) {
+            if (p.type === 'bubbles' || p.id === 'bubbles') p.opacity = 0.4;
+            else if (p.type === 'small_fish' || p.id === 'small_fish') p.opacity = 0.7;
+            else if (p.id === 'halloween_pumpkin') p.opacity = 0.45;
+            else if (p.id === 'halloween_ghost') p.opacity = 0.5;
+            else p.opacity = p.isWhiteTranslucent ? 0.45 : 1.0;
+          }
         });
         // 新規デフォルトプリセット（正月プリセットなど）が未登録なら自動追加
         DEFAULT_AMBIENT_PRESETS.forEach(def => {
@@ -10502,22 +10552,39 @@ window.addEventListener('DOMContentLoaded', () => {
             const isTranslucent = !!p.isWhiteTranslucent;
             const icon = p.icon || (p.type === 'bubbles' ? '🫧' : p.type === 'small_fish' ? '🐟' : '🎨');
             const displayName = (p.name || '').trim().startsWith(icon) ? p.name : `${icon} ${p.name}`;
+            const curSize = Math.max(8, Math.min(120, Math.round(Number(p.size) || 26)));
+            const defaultOpacity = (p.type === 'bubbles' || p.id === 'bubbles') ? 0.4
+              : (p.type === 'small_fish' || p.id === 'small_fish') ? 0.7
+              : (p.isWhiteTranslucent ? 0.45 : 1.0);
+            const curOpacityPct = Math.max(0, Math.min(100, Math.round(((p.opacity !== undefined && p.opacity !== null) ? Number(p.opacity) : defaultOpacity) * 100)));
 
             row.innerHTML = `
-              <div style="display:flex; align-items:center; gap:10px; min-width:160px;">
+              <div style="display:flex; align-items:center; gap:10px; min-width:155px;">
                 <input type="checkbox" id="ambPresetToggle_${p.id}" class="amb-preset-active-check" data-id="${p.id}" ${p.enabled ? 'checked' : ''} style="cursor:pointer; width:18px; height:18px;">
                 <label for="ambPresetToggle_${p.id}" style="cursor:pointer; font-weight:700; color:#fff; font-size:14px;">
                   ${displayName}
                 </label>
               </div>
-              <div style="display:flex; align-items:center; gap:8px;">
-                <label style="font-size:12px; color:#cbd5e1;">個数/匹数:</label>
-                <input type="number" min="0" max="100" value="${p.count ?? 5}" data-id="${p.id}" class="amb-preset-count-input admin-number-input" style="width:65px; text-align:center;">
-                <span style="font-size:11px; color:#94a3b8;">${p.count === 0 ? '(🎲ランダム)' : ''}</span>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <label style="font-size:12px; color:#cbd5e1;">個数:</label>
+                <input type="number" min="0" max="100" value="${p.count ?? 5}" data-id="${p.id}" class="amb-preset-count-input admin-number-input" style="width:58px; text-align:center;">
+                <span style="font-size:11px; color:#94a3b8;">${p.count === 0 ? '(🎲)' : ''}</span>
               </div>
               <div style="display:flex; align-items:center; gap:6px;">
-                <button type="button" class="btn-micro amb-preset-translucent-toggle ${isTranslucent ? 'active' : ''}" data-id="${p.id}" title="半透明フィルター効果のON/OFF切替">
-                  ${isTranslucent ? '👻 半透明: ON' : '🎨 半透明: OFF'}
+                <label style="font-size:12px; color:#cbd5e1;">サイズ:</label>
+                <input type="range" min="8" max="120" step="1" value="${curSize}" data-id="${p.id}" class="amb-preset-size-slider admin-slider" style="width:76px;">
+                <input type="number" min="8" max="120" step="1" value="${curSize}" data-id="${p.id}" class="amb-preset-size-input admin-number-input" style="width:54px; text-align:center;">
+                <span style="font-size:11px; color:#94a3b8;">px</span>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <label style="font-size:12px; color:#cbd5e1;">不透明度:</label>
+                <input type="range" min="0" max="100" step="1" value="${curOpacityPct}" data-id="${p.id}" class="amb-preset-opacity-slider admin-slider" style="width:80px;">
+                <input type="number" min="0" max="100" step="1" value="${curOpacityPct}" data-id="${p.id}" class="amb-preset-opacity-input admin-number-input" style="width:54px; text-align:center;">
+                <span style="font-size:11px; color:#94a3b8;">%</span>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <button type="button" class="btn-micro amb-preset-translucent-toggle ${isTranslucent ? 'active' : ''}" data-id="${p.id}" title="白系半透明フィルター(幽霊風発光)のON/OFF切替">
+                  ${isTranslucent ? '👻 白系発光: ON' : '🎨 通常色'}
                 </button>
                 ${isCustom ? `<button type="button" class="btn-micro btn-danger amb-preset-delete-btn" data-id="${p.id}" title="プリセット削除">🗑️</button>` : ''}
               </div>
@@ -10564,6 +10631,46 @@ window.addEventListener('DOMContentLoaded', () => {
             const p = ambCfg.presets.find(x => x.id === e.target.dataset.id);
             if (p) p.count = Math.max(0, parseInt(e.target.value, 10) || 0);
             saveCurrentConfigToStorage();
+          });
+        });
+
+        // サイズ変更 (スライダー & 数値双方向連動: 8〜120px)
+        const syncPresetSize = (id, rawVal, sourceEl) => {
+          const p = ambCfg.presets.find(x => x.id === id);
+          if (!p) return;
+          const sz = Math.max(8, Math.min(120, Math.round(Number(rawVal) || 26)));
+          p.size = sz;
+          presetsList.querySelectorAll(`.amb-preset-size-slider[data-id="${id}"], .amb-preset-size-input[data-id="${id}"]`).forEach(el => {
+            if (el !== sourceEl) el.value = sz;
+          });
+          saveCurrentConfigToStorage();
+        };
+        presetsList.querySelectorAll('.amb-preset-size-slider').forEach(sl => {
+          sl.addEventListener('input', (e) => syncPresetSize(e.target.dataset.id, e.target.value, e.target));
+        });
+        presetsList.querySelectorAll('.amb-preset-size-input').forEach(inp => {
+          inp.addEventListener('change', (e) => {
+            syncPresetSize(e.target.dataset.id, e.target.value, null);
+          });
+        });
+
+        // 不透明度変更 (スライダー & 数値双方向連動: 0〜100%)
+        const syncPresetOpacity = (id, rawPct, sourceEl) => {
+          const p = ambCfg.presets.find(x => x.id === id);
+          if (!p) return;
+          const pct = Math.max(0, Math.min(100, Math.round(Number(rawPct) || 0)));
+          p.opacity = Math.round(pct) / 100;
+          presetsList.querySelectorAll(`.amb-preset-opacity-slider[data-id="${id}"], .amb-preset-opacity-input[data-id="${id}"]`).forEach(el => {
+            if (el !== sourceEl) el.value = pct;
+          });
+          saveCurrentConfigToStorage();
+        };
+        presetsList.querySelectorAll('.amb-preset-opacity-slider').forEach(sl => {
+          sl.addEventListener('input', (e) => syncPresetOpacity(e.target.dataset.id, e.target.value, e.target));
+        });
+        presetsList.querySelectorAll('.amb-preset-opacity-input').forEach(inp => {
+          inp.addEventListener('change', (e) => {
+            syncPresetOpacity(e.target.dataset.id, e.target.value, null);
           });
         });
 
@@ -10900,6 +11007,8 @@ window.addEventListener('DOMContentLoaded', () => {
         enabled: true,
         count: 5,
         speed: 0.6,
+        size: 26,
+        opacity: isTranslucent ? 0.45 : 1.0,
         isWhiteTranslucent: isTranslucent
       });
       renderAmbientManager();

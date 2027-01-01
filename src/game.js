@@ -1019,15 +1019,15 @@ export class Game {
     const mode = this.mode || 'karei';
     const baseChars = this.devConfig.characters || JSON.parse(JSON.stringify(DEFAULT_CHARACTER_SETTINGS));
 
-    // ゲームバランス統一(ON: gameBalanceUnified !== false)の場合は共通設定を優先し、
-    // 個別モード設定(OFF: gameBalanceUnified === false)の場合のみ modeConfigs[mode] で上書き
+    // 各モード(karei / hirame / hirai)ごとのキャラクター役割(role/pointValue/scoreThreshold)は常に modeConfigs[mode].characters を優先マージし、
+    // 共通設定(timeLimitSec / maxScreenFishes 等)は gameBalanceUnified !== false のときルート設定を優先する
     const usePerMode = this.devConfig.gameBalanceUnified === false;
-    const modeCfg = usePerMode ? (this.devConfig.modeConfigs?.[mode] || {}) : {};
-    const modeChars = (usePerMode && modeCfg.characters) ? modeCfg.characters : baseChars;
+    const modeCfg = this.devConfig.modeConfigs?.[mode] || {};
+    const modeChars = modeCfg.characters || baseChars;
 
     const merged = {};
     for (const [id, def] of Object.entries(baseChars)) {
-      const mOv = (usePerMode && modeChars[id]) ? modeChars[id] : {};
+      const mOv = modeChars[id] || {};
       merged[id] = {
         ...def,
         ...mOv,
@@ -1046,13 +1046,16 @@ export class Game {
       };
     }
     for (const [id, mChar] of Object.entries(modeChars)) {
-      if (!merged[id]) merged[id] = { ...mChar };
+      if (!merged[id] && mChar && typeof mChar === 'object') {
+        merged[id] = { ...mChar };
+      }
     }
 
     return {
       ...this.devConfig,
       ...(usePerMode ? modeCfg : {}),
       timeLimitSec: Number((usePerMode ? modeCfg.timeLimitSec : undefined) ?? this.devConfig.timeLimitSec ?? 60),
+      maxScreenFishes: Number((usePerMode ? modeCfg.maxScreenFishes : undefined) ?? this.devConfig.maxScreenFishes ?? modeCfg.maxScreenFishes ?? 10),
       targetFishCount: (usePerMode ? modeCfg.targetFishCount : undefined) || this.devConfig.targetFishCount || 40,
       minTargetThreshold: (usePerMode ? modeCfg.minTargetThreshold : undefined) ?? this.devConfig.minTargetThreshold ?? 2,
       refillTargetCount: (usePerMode ? modeCfg.refillTargetCount : undefined) ?? this.devConfig.refillTargetCount ?? 6,
@@ -1830,7 +1833,8 @@ export class Game {
       // matchAny無効時: チェックした条件の【全て】を達成していれば出現 (AND条件)
       let isConditionMet = false;
       if (activeConditions.length === 0) {
-        isConditionMet = sc.matchAny ? (timePassed || actionPassed) : (timePassed && actionPassed);
+        // 3条件チェックがすべてOFFの場合は、スコア閾値(>0)があればスコア達成時のみ、なければ無条件無限湧きを防止
+        isConditionMet = reqScore > 0 ? scorePassed : false;
       } else if (sc.matchAny) {
         isConditionMet = activeConditions.some(Boolean);
       } else {
