@@ -7166,10 +7166,10 @@ window.addEventListener('DOMContentLoaded', () => {
     const px = (e.clientX - rect.left) * scaleX;
     const py = (e.clientY - rect.top) * scaleY;
 
-    // 手前にいる魚から判定 (非シルエット最優先、次いでdepth昇順)
+    // 手前にいる魚から判定 (非シルエット最優先、次いでdepth昇順 — 本番 game.js と完全一致)
     const sorted = [...simFishes].filter(f => !f.isCaptured).sort((a, b) => {
-      const aSil = (a.depth > 0.55);
-      const bSil = (b.depth > 0.55);
+      const aSil = !!a.isSilhouetteActive || (a.depth > 0.55);
+      const bSil = !!b.isSilhouetteActive || (b.depth > 0.55);
       if (aSil !== bSil) {
         return aSil ? 1 : -1;
       }
@@ -7218,10 +7218,25 @@ window.addEventListener('DOMContentLoaded', () => {
           simRenderer.addFloatingText(`${pointText} (${label})`, hitFish.x, hitFish.y, pointColor, 24);
         }
       } else {
-        // ターゲット獲得
+        // ターゲット獲得 (背景・奥シルエット捕獲時は本番同様にボーナス倍率を適用)
+        const isHiddenInBack = !!(hitFish.isSilhouetteActive || (hitFish.depth > 0.55));
+        const rawSilMult = charCfg?.silhouetteConfig?.bonusMultiplier
+          ?? hitFish.silhouetteConfig?.bonusMultiplier
+          ?? currentConfig?.silhouetteConfig?.bonusMultiplier
+          ?? DEFAULT_SILHOUETTE_CONFIG.bonusMultiplier;
+        const parsedSilMult = Number(rawSilMult);
+        const silMult = Number.isFinite(parsedSilMult)
+          ? Math.max(1, Math.min(100, parsedSilMult))
+          : 1.5;
+        const appliedSilBonus = isHiddenInBack && pointVal > 0 && silMult > 1;
+        const gainedVal = appliedSilBonus ? Math.floor(pointVal * silMult) : pointVal;
+        const gainedText = gainedVal > 0 ? `+${gainedVal}` : `${gainedVal}`;
+        const gainedColor = appliedSilBonus ? '#facc15' : pointColor;
+        const silBonusLabel = appliedSilBonus ? ` ✨奥×${Number(silMult.toFixed(2))}!` : '';
+
         try { sound.init(); sound.playSuccess(1); } catch (e) { }
-        simRenderer.addSplash(hitFish.x, hitFish.y, pointColor);
-        simRenderer.addFloatingText(`${pointText} (${label})`, hitFish.x, hitFish.y, pointColor, 26);
+        simRenderer.addSplash(hitFish.x, hitFish.y, gainedColor);
+        simRenderer.addFloatingText(`${gainedText} (${label}${silBonusLabel})`, hitFish.x, hitFish.y, gainedColor, appliedSilBonus ? 28 : 26);
       }
 
       // 捕獲された魚を水槽から除外し、3秒後に自動復活
