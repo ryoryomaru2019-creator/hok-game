@@ -852,6 +852,28 @@
                 <span class="desc-text">シルエット化した際の奥方向への縮小サイズ倍率です（70%で通常サイズの0.7倍の大きさになります）。</span>
               </div>
 
+              <!-- 奥（シルエット）捕獲時ボーナス倍率 -->
+              <div class="form-group">
+                <div class="label-row">
+                  <label for="charSilhouetteBonusMult">奥（シルエット）捕獲ボーナス倍率</label>
+                  <span id="charSilhouetteBonusMultVal" class="val-pill val-pill-success">1.50 倍</span>
+                </div>
+                <div style="display:flex; gap:10px; align-items:center;">
+                  <input type="range" id="charSilhouetteBonusMult" min="1.00" max="100.00" step="0.1" value="1.50" class="admin-slider" style="flex:1;">
+                  <input type="number" id="charSilhouetteBonusMultNum" min="1.00" max="100.00" step="0.01" value="1.50" class="admin-number-input" style="width:84px;">
+                  <span style="font-size:12px; color:#94a3b8; font-weight:700;">倍</span>
+                </div>
+                <div class="speed-preset-buttons" style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;">
+                  <button type="button" class="btn-sil-bonus-preset btn-micro" data-val="1.00">1.00倍 (なし)</button>
+                  <button type="button" class="btn-sil-bonus-preset btn-micro active" data-val="1.50">1.50倍 (標準)</button>
+                  <button type="button" class="btn-sil-bonus-preset btn-micro" data-val="2.00">2.00倍</button>
+                  <button type="button" class="btn-sil-bonus-preset btn-micro" data-val="5.00">5.00倍</button>
+                  <button type="button" class="btn-sil-bonus-preset btn-micro" data-val="10.00">10.00倍</button>
+                  <button type="button" class="btn-sil-bonus-preset btn-micro" data-val="100.00">100.00倍</button>
+                </div>
+                <span class="desc-text">背景に隠れた（奥に行った・シルエット化中の）ターゲットをタップで捕獲できた際の得点倍率です（1.00〜100.00倍）。</span>
+              </div>
+
               <!-- 初心者機能 (逃走2秒前 点滅警告) -->
               <div class="form-group beginner-alert-group" style="margin-top:16px; padding-top:14px; border-top:1px solid rgba(255,255,255,0.1);">
                 <div class="label-row">

@@ -1717,6 +1717,21 @@ window.addEventListener('DOMContentLoaded', () => {
       });
     }
 
+    const charSilhouetteBonusMult = document.getElementById('charSilhouetteBonusMult');
+    const charSilhouetteBonusMultNum = document.getElementById('charSilhouetteBonusMultNum');
+    const charSilhouetteBonusMultVal = document.getElementById('charSilhouetteBonusMultVal');
+    const silBonusPresetButtons = document.querySelectorAll('.btn-sil-bonus-preset');
+    if (charSilhouetteBonusMult || charSilhouetteBonusMultVal) {
+      const rawMult = silCfg.bonusMultiplier !== undefined ? Number(silCfg.bonusMultiplier) : 1.5;
+      const bonusMult = Number.isFinite(rawMult) ? Math.max(1, Math.min(100, rawMult)) : 1.5;
+      if (charSilhouetteBonusMult) charSilhouetteBonusMult.value = bonusMult.toFixed(2);
+      if (charSilhouetteBonusMultNum) charSilhouetteBonusMultNum.value = bonusMult.toFixed(2);
+      if (charSilhouetteBonusMultVal) charSilhouetteBonusMultVal.innerText = `${bonusMult.toFixed(2)} 倍`;
+      silBonusPresetButtons.forEach(btn => {
+        btn.classList.toggle('active', Math.abs(parseFloat(btn.dataset.val) - bonusMult) < 0.005);
+      });
+    }
+
     // ターゲット専用 (初心者機能)
     if (charBeginnerAlert && charBeginnerAlertVal) {
       charBeginnerAlert.checked = !!cfg.beginnerAlert;
@@ -3503,6 +3518,54 @@ window.addEventListener('DOMContentLoaded', () => {
           }
         }
         saveCurrentConfigToStorage();
+        try { sound.init(); sound.playTap(); } catch (e) { }
+      });
+    });
+
+    const charSilhouetteBonusMult = document.getElementById('charSilhouetteBonusMult');
+    const charSilhouetteBonusMultNum = document.getElementById('charSilhouetteBonusMultNum');
+    const charSilhouetteBonusMultVal = document.getElementById('charSilhouetteBonusMultVal');
+    const silBonusPresetButtons = document.querySelectorAll('.btn-sil-bonus-preset');
+
+    const applySilhouetteBonusMult = (rawVal, updateNumberInput = true) => {
+      const parsed = parseFloat(rawVal);
+      if (!Number.isFinite(parsed)) return;
+      const mult = Math.round(Math.max(1.0, Math.min(100.0, parsed)) * 100) / 100;
+      const cfg = getActiveCharConfig();
+      if (!cfg.silhouetteConfig) cfg.silhouetteConfig = { ...DEFAULT_SILHOUETTE_CONFIG };
+      cfg.silhouetteConfig.bonusMultiplier = mult;
+      if (!currentConfig.silhouetteConfig) currentConfig.silhouetteConfig = { ...DEFAULT_SILHOUETTE_CONFIG };
+      if (currentConfig.gameBalanceUnified !== false) {
+        currentConfig.silhouetteConfig.bonusMultiplier = mult;
+        for (const m of ['karei', 'hirame', 'hirai']) {
+          const mc = currentConfig.modeConfigs?.[m]?.characters?.[activeCharId];
+          if (mc) {
+            if (!mc.silhouetteConfig) mc.silhouetteConfig = { ...DEFAULT_SILHOUETTE_CONFIG };
+            mc.silhouetteConfig.bonusMultiplier = mult;
+          }
+        }
+      }
+      if (charSilhouetteBonusMult) charSilhouetteBonusMult.value = mult.toFixed(2);
+      if (updateNumberInput && charSilhouetteBonusMultNum) charSilhouetteBonusMultNum.value = mult.toFixed(2);
+      if (charSilhouetteBonusMultVal) charSilhouetteBonusMultVal.innerText = `${mult.toFixed(2)} 倍`;
+      silBonusPresetButtons.forEach(b => {
+        b.classList.toggle('active', Math.abs(parseFloat(b.dataset.val) - mult) < 0.005);
+      });
+      for (const f of simFishes) {
+        if (f.type === activeCharId) {
+          if (!f.silhouetteConfig) f.silhouetteConfig = { ...DEFAULT_SILHOUETTE_CONFIG };
+          f.silhouetteConfig.bonusMultiplier = mult;
+        }
+      }
+      saveCurrentConfigToStorage();
+    };
+
+    charSilhouetteBonusMult?.addEventListener('input', (e) => applySilhouetteBonusMult(e.target.value, true));
+    charSilhouetteBonusMultNum?.addEventListener('input', (e) => applySilhouetteBonusMult(e.target.value, false));
+    charSilhouetteBonusMultNum?.addEventListener('change', (e) => applySilhouetteBonusMult(e.target.value, true));
+    silBonusPresetButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        applySilhouetteBonusMult(btn.dataset.val, true);
         try { sound.init(); sound.playTap(); } catch (e) { }
       });
     });

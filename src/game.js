@@ -2234,9 +2234,21 @@ export class Game {
     const charCfg = activeCfg?.characters?.[fish.type];
     const basePoint = charCfg?.pointValue !== undefined ? charCfg.pointValue : 10;
 
+    // 背景に隠れた（奥に行った／シルエット化中）ターゲット捕獲ボーナス倍率 (デフォルト1.50倍、1.00〜100.00倍設定可)
+    const isHiddenInBack = !!(fish.isSilhouetteActive || (fish.depth > 0.55));
+    const rawSilMult = charCfg?.silhouetteConfig?.bonusMultiplier
+      ?? fish.silhouetteConfig?.bonusMultiplier
+      ?? activeCfg?.silhouetteConfig?.bonusMultiplier
+      ?? DEFAULT_SILHOUETTE_CONFIG.bonusMultiplier;
+    const parsedSilMult = Number(rawSilMult);
+    const silMult = Number.isFinite(parsedSilMult)
+      ? Math.max(1, Math.min(100, parsedSilMult))
+      : 1.5;
+    const appliedSilBonus = isHiddenInBack && basePoint > 0 && silMult > 1;
+
     let gainedScore = 0;
     if (basePoint >= 0) {
-      gainedScore = Math.floor(basePoint * multiplier);
+      gainedScore = Math.floor(basePoint * multiplier * (appliedSilBonus ? silMult : 1));
       this.score += gainedScore;
     } else {
       gainedScore = basePoint; // 負のスコア設定の場合
@@ -2248,11 +2260,12 @@ export class Game {
     this.checkSpawnConditions('score');
 
     sound.playSuccess(this.combo);
-    this.renderer.addSplash(fish.x, fish.y, '#38bdf8');
+    this.renderer.addSplash(fish.x, fish.y, appliedSilBonus ? '#facc15' : '#38bdf8');
 
     const scoreText = gainedScore >= 0 ? `+${gainedScore}` : `${gainedScore}`;
-    const scoreColor = gainedScore >= 0 ? '#38bdf8' : '#ef4444';
-    this.renderer.addFloatingText(`${scoreText} (${t('targetCorrect')})`, fish.x, fish.y, scoreColor, 28);
+    const scoreColor = appliedSilBonus ? '#facc15' : (gainedScore >= 0 ? '#38bdf8' : '#ef4444');
+    const silBonusLabel = appliedSilBonus ? ` ✨奥×${Number(silMult.toFixed(2))}!` : '';
+    this.renderer.addFloatingText(`${scoreText} (${t('targetCorrect')}${silBonusLabel})`, fish.x, fish.y, scoreColor, appliedSilBonus ? 30 : 28);
 
     // ターゲット獲得数を加算
     this.targetCatchCount = (this.targetCatchCount || 0) + 1;

@@ -242,7 +242,8 @@ export const DEFAULT_SILHOUETTE_CONFIG = {
   enabled: true,
   chancePercent: 20,       // シルエットになる確率 (%)
   durationSec: 3.0,        // シルエット維持秒数 (秒)
-  shrinkScale: 0.7         // 縮小率 (0.7 = 70%)
+  shrinkScale: 0.7,        // 縮小率 (0.7 = 70%)
+  bonusMultiplier: 1.5     // 奥（シルエット・背景隠れ）捕獲時の得点ボーナス倍率 (1.00〜100.00倍、デフォルト1.5倍)
 };
 
 export const DEFAULT_TEXT_CONFIG = {
