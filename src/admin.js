@@ -8,7 +8,8 @@ import { t } from './i18n.js';
 import confetti from 'canvas-confetti';
 import { verifyCredentials, isAuthenticated, setAuthenticated, logout, recordLoginLog, getLoginLogs, clearLoginLogs } from './auth.js';
 import { trackEvent } from './analytics.js';
-import { getOnlineRankingApiUrl, setOnlineRankingApiUrl, testOnlineRankingConnection, migrateLocalScoresToOnline, deleteScoreFromOnline, fetchOnlineLeaderboard, addDeletedRankingIds, getDeletedRankingIds, enforceTop3PerUserPerMode, saveLiveConfigToOnline, fetchLiveConfigFromOnline } from './ranking_api.js';
+import { getOnlineRankingApiUrl, setOnlineRankingApiUrl, testOnlineRankingConnection, migrateLocalScoresToOnline, deleteScoreFromOnline, fetchOnlineLeaderboard, addDeletedRankingIds, getDeletedRankingIds, enforceTop3PerUserPerMode, pruneLeaderboardAcrossPeriods, isTimestampInPeriod, getRankingTimestamp, saveLiveConfigToOnline, fetchLiveConfigFromOnline } from './ranking_api.js';
+import latestGasScriptRaw from '../gas/RankingAPI.gs?raw';
 
 const DEFAULT_CONFIG = {
   onlineRankingApiUrl: 'https://script.google.com/macros/s/AKfycbzER9ZtozR_YyLvtStJ_KXhkyJxqiXsJjRLDZYieXfGbK-ZKefpQQqQTT_mUMe44mHHtg/exec',
@@ -8863,9 +8864,15 @@ window.addEventListener('DOMContentLoaded', () => {
         setRankingSyncStatus('<span style="color:#38bdf8;">🔄 世界ランキング (GAS) から最新データを同期中...</span>');
       }
       try {
-        const onlineList = await fetchOnlineLeaderboard('yearly', 'all', [], { forceRefresh: true });
+        const [allList] = await Promise.all([
+          fetchOnlineLeaderboard('all', 'all', [], { forceRefresh: true }),
+          fetchOnlineLeaderboard('yearly', 'all', [], { forceRefresh: false }),
+          fetchOnlineLeaderboard('monthly', 'all', [], { forceRefresh: false }),
+          fetchOnlineLeaderboard('weekly', 'all', [], { forceRefresh: false }),
+          fetchOnlineLeaderboard('daily', 'all', [], { forceRefresh: false })
+        ]);
         renderRankingTable();
-        setRankingSyncStatus(`<span style="color:#22c55e;">✅ 世界ランキング同期完了（オンライン取得: ${onlineList.length}件 / 削除済みキャッシュも除去）</span>`);
+        setRankingSyncStatus(`<span style="color:#22c55e;">✅ 世界ランキング全5期間（総合/年間/月間/週間/デイリー）の同期完了（総合取得: ${allList.length}件）</span>`);
       } catch (err) {
         setRankingSyncStatus('<span style="color:#f43f5e;">❌ 世界ランキングの同期に失敗しました。ローカルデータを表示しています。</span>');
       }
@@ -8876,10 +8883,10 @@ window.addEventListener('DOMContentLoaded', () => {
       syncOnlineRankingsIntoAdmin(true);
     });
 
-    // 各カテゴリ×各ユーザーごとに自己記録上位3件（同スコアは最新優先）を残し、4件目以降を削除
+    // 各期間（総合・年間・マンスリー・ウィークリー・デイリー）×各カテゴリ×各ユーザーの上位3件を残し、不要超過分のみ削除
     async function cleanupRankingTop3(showConfirm = true) {
       const all = getStoredLeaderboard();
-      const { kept, removed } = enforceTop3PerUserPerMode(all, 3);
+      const { kept, removed } = pruneLeaderboardAcrossPeriods(all, Date.now(), 3);
       if (removed.length === 0) {
         if (showConfirm) {
           setRankingSyncStatus('<span style="color:#22c55e;">✅ すでに全カテゴリ・全ユーザーが上位3件以内に整理されています。</span>');
@@ -9003,13 +9010,9 @@ window.addEventListener('DOMContentLoaded', () => {
         if (currentPeriod !== 'all') {
           if (entry.period) {
             if (entry.period !== currentPeriod) return false;
-          } else if (entry.played_at) {
-            const t = new Date(entry.played_at).getTime();
-            const diffMs = now - t;
-            if (currentPeriod === 'daily' && diffMs > 86400000) return false;
-            if (currentPeriod === 'weekly' && diffMs > 86400000 * 7) return false;
-            if (currentPeriod === 'monthly' && diffMs > 86400000 * 30) return false;
-            if (currentPeriod === 'yearly' && diffMs > 86400000 * 365) return false;
+          } else {
+            const t = getRankingTimestamp(entry);
+            if (!isTimestampInPeriod(t, currentPeriod, now)) return false;
           }
         }
         if (currentMode !== 'all' && entry.mode && entry.mode !== currentMode) {
@@ -9431,10 +9434,10 @@ window.addEventListener('DOMContentLoaded', () => {
       }
     });
 
-    // 4. GASスクリプトコードをコピー
+    // 4. GASスクリプトコードをコピー (常に最新の gas/RankingAPI.gs をそのままコピー)
     btnCopyGas?.addEventListener('click', () => {
       try { sound.init(); sound.playTap(); } catch (e) { }
-      const gasCode = "/**\n * ============================================================================\n * HoK！ ~華麗にヒラメいた！~ オンライン世界ランキング API (Google Apps Script)\n * ============================================================================\n * \n * 【セットアップ手順】\n * 1. Google ドライブで新規「Google スプレッドシート」を作成します。\n *    （名前例: HoK_World_Rankings）\n * 2. メニュー「拡張機能」 > 「Apps Script」を開きます。\n * 3. 既存のコードを全て消去し、このスクリプトの内容をすべて貼り付けて保存（Ctrl+S）します。\n * 4. 画面右上の「デプロイ」 > 「新しいデプロイ」をクリックします。\n * 5. 歯車アイコン「種類の選択」で「ウェブアプリ」を選択します。\n *    - 説明: HoK Ranking API\n *    - 次のユーザーとして実行: 自分 (アクセス権限を持つユーザー)\n *    - アクセスできるユーザー: 全員 (Anyone)  ← ★必ず「全員」に設定してください\n * 6. 「デプロイ」をクリックし、初回のみ「アクセスを承認」を完了します。\n * 7. 発行された「ウェブアプリの URL」をコピーし、管理コンソールまたはゲーム設定に設定します。\n */\n\nconst SHEET_NAME = 'Rankings';\n\n// 初期化（シートがなければ自動作成してヘッダーを設定）\nfunction getOrCreateSheet() {\n  const ss = SpreadsheetApp.getActiveSpreadsheet();\n  let sheet = ss.getSheetByName(SHEET_NAME);\n  if (!sheet) {\n    sheet = ss.insertSheet(SHEET_NAME);\n    const headers = [\n      'ID', 'InternalUserID', 'PlayerName', 'PlayerTag',\n      'Score', 'Mode', 'MaxCombo', 'Title',\n      'PlayedAt', 'CreatedAt', 'Deleted'\n    ];\n    sheet.appendRow(headers);\n    sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#0f172a').setFontColor('#38bdf8');\n    sheet.setFrozenRows(1);\n  }\n  return sheet;\n}\n\n// レスポンス返却用ヘルパー\nfunction makeJsonResponse(data) {\n  return ContentService.createTextOutput(JSON.stringify(data))\n    .setMimeType(ContentService.MimeType.JSON);\n}\n\n// GETリクエスト処理（ランキング取得 / 接続テスト / フォールバック送信）\nfunction doGet(e) {\n  try {\n    const params = e ? e.parameter : {};\n    const action = params.action || 'get';\n\n    // 1. 接続確認 ping\n    if (action === 'ping') {\n      return makeJsonResponse({ status: 'ok', message: 'HoK Ranking API is online!', timestamp: Date.now() });\n    }\n\n    // 2. GET経由でのスコア登録（CORSフォールバック用）\n    if (action === 'submit') {\n      const payload = params.data ? JSON.parse(decodeURIComponent(params.data)) : params;\n      return handleScoreSubmission(payload);\n    }\n\n    // 3. GET経由での特定ID削除\n    if (action === 'delete') {\n      return handleScoreDeletion(params.id, params.internal_user_id);\n    }\n\n    // 4. ランキング取得 (action === 'get')\n    const mode = params.mode || 'all';      // 'all' | 'karei' | 'hirame' | 'hirai'\n    const period = params.period || 'yearly';// 'yearly' | 'monthly' | 'weekly' | 'daily'\n    const limit = Math.min(100, Math.max(10, parseInt(params.limit, 10) || 50));\n\n    const rankings = queryRankings(mode, period, limit);\n    return makeJsonResponse({\n      status: 'ok',\n      mode: mode,\n      period: period,\n      count: rankings.length,\n      rankings: rankings,\n      timestamp: Date.now()\n    });\n  } catch (err) {\n    return makeJsonResponse({ status: 'error', message: err.toString() });\n  }\n}\n\n// POSTリクエスト処理（スコア送信・マイグレーション・削除）\nfunction doPost(e) {\n  try {\n    let body = {};\n    if (e && e.postData && e.postData.contents) {\n      body = JSON.parse(e.postData.contents);\n    }\n    const action = body.action || 'submit';\n\n    if (action === 'delete') {\n      return handleScoreDeletion(body.id, body.internal_user_id);\n    }\n\n    return handleScoreSubmission(body);\n  } catch (err) {\n    return makeJsonResponse({ status: 'error', message: err.toString() });\n  }\n}\n\n// スコア登録処理（単一レコードまたはマイグレーション用配列対応）\nfunction handleScoreSubmission(payload) {\n  const sheet = getOrCreateSheet();\n  const entries = Array.isArray(payload.entries) ? payload.entries : (payload.score !== undefined ? [payload] : []);\n  const now = new Date();\n  const nowIso = now.toISOString();\n\n  let addedCount = 0;\n  for (let i = 0; i < entries.length; i++) {\n    const it = entries[i];\n    if (!it || typeof it.score !== 'number' || it.score < 0) continue;\n\n    // 不正スコアの簡易ガード（999,999点超え等は除外）\n    if (it.score > 999999) continue;\n\n    const id = it.id || ('lb_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6));\n    const internalUserId = String(it.internal_user_id || '').slice(0, 60);\n    const playerName = String(it.name || it.player_name || '名無し').slice(0, 16);\n    const playerTag = String(it.tag || '').slice(0, 10);\n    const score = Number(it.score);\n    const mode = String(it.mode || 'karei').toLowerCase();\n    const maxCombo = Number(it.maxCombo || 0);\n    const title = String(it.title || '見習い').slice(0, 30);\n    const playedAt = String(it.played_at || nowIso);\n\n    sheet.appendRow([\n      id, internalUserId, playerName, playerTag,\n      score, mode, maxCombo, title,\n      playedAt, nowIso, false // Deleted: false\n    ]);\n    addedCount++;\n  }\n\n  return makeJsonResponse({\n    status: 'ok',\n    addedCount: addedCount,\n    timestamp: Date.now()\n  });\n}\n\n// スコア削除処理（本人確認: IDとinternal_user_idが一致するもののみ論理削除）\nfunction handleScoreDeletion(id, internalUserId) {\n  if (!id) return makeJsonResponse({ status: 'error', message: 'Missing record id' });\n  const sheet = getOrCreateSheet();\n  const data = sheet.getDataRange().getValues();\n\n  let deleted = false;\n  for (let i = 1; i < data.length; i++) {\n    const rowId = String(data[i][0]);\n    const rowUser = String(data[i][1]);\n    if (rowId === id) {\n      // ユーザーIDが指定されている場合は検証\n      if (!internalUserId || rowUser === internalUserId) {\n        sheet.getRange(i + 1, 11).setValue(true); // Deleted = true\n        deleted = true;\n      }\n    }\n  }\n\n  return makeJsonResponse({ status: deleted ? 'ok' : 'not_found', deleted: deleted });\n}\n\n// ランキング抽出＆集計（1プレイヤー最大保持件数制御 ＆ ソート）\nfunction queryRankings(mode, period, limit) {\n  const sheet = getOrCreateSheet();\n  const rows = sheet.getDataRange().getValues();\n  if (rows.length <= 1) return [];\n\n  const now = Date.now();\n  const MS_DAY = 24 * 60 * 60 * 1000;\n  let periodMs = 365 * MS_DAY;\n  if (period === 'daily') periodMs = 1 * MS_DAY;\n  else if (period === 'weekly') periodMs = 7 * MS_DAY;\n  else if (period === 'monthly') periodMs = 30 * MS_DAY;\n\n  const validEntries = [];\n  for (let i = 1; i < rows.length; i++) {\n    const r = rows[i];\n    const isDeleted = !!r[10];\n    if (isDeleted) continue;\n\n    const rowMode = String(r[5] || '').toLowerCase();\n    if (mode !== 'all' && rowMode !== mode) continue;\n\n    const playedAtStr = r[8] || r[9];\n    const playedTime = new Date(playedAtStr).getTime();\n    if (isNaN(playedTime) || (now - playedTime > periodMs)) continue;\n\n    validEntries.push({\n      id: String(r[0]),\n      internal_user_id: String(r[1]),\n      name: String(r[2]),\n      tag: String(r[3]),\n      score: Number(r[4]) || 0,\n      mode: rowMode,\n      maxCombo: Number(r[6]) || 0,\n      title: String(r[7]),\n      played_at: String(playedAtStr),\n      date: formatDateRelative(playedTime, now)\n    });\n  }\n\n  // 同一プレイヤー（internal_user_id）ごとにハイスコア順にグループ化し、ベストスコアを優先\n  const playerMap = {};\n  for (let i = 0; i < validEntries.length; i++) {\n    const e = validEntries[i];\n    const key = e.internal_user_id || e.name;\n    if (!playerMap[key]) playerMap[key] = [];\n    playerMap[key].push(e);\n  }\n\n  const result = [];\n  Object.keys(playerMap).forEach(key => {\n    const list = playerMap[key];\n    list.sort((a, b) => b.score - a.score || b.maxCombo - a.maxCombo);\n    // 1人あたり最大3件までランキングに掲載\n    result.push(...list.slice(0, 3));\n  });\n\n  result.sort((a, b) => b.score - a.score || b.maxCombo - a.maxCombo);\n  return result.slice(0, limit);\n}\n\nfunction formatDateRelative(playedTime, now) {\n  const diffHours = (now - playedTime) / (1000 * 60 * 60);\n  if (diffHours < 1) return 'たった今';\n  if (diffHours < 24) return Math.floor(diffHours) + '時間前';\n  const diffDays = Math.floor(diffHours / 24);\n  if (diffDays === 1) return '昨日';\n  if (diffDays <= 7) return diffDays + '日前';\n  return new Date(playedTime).toLocaleDateString('ja-JP');\n}\n";
+      const gasCode = latestGasScriptRaw;
       navigator.clipboard.writeText(gasCode).then(() => {
         const oldHtml = btnCopyGas.innerHTML;
         btnCopyGas.innerHTML = '<span>✅</span> コピー完了！';

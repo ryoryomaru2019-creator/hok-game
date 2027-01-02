@@ -3,7 +3,7 @@ import { buildRankingPayload } from './app.js';
 import { sound } from './audio.js';
 import { t, getLocalizedTitle, getCurrentLang, getDefaultAnonymousName, translations } from './i18n.js';
 import confetti from 'canvas-confetti';
-import { submitScoreToOnline, migrateLocalScoresToOnline, getDeletedRankingIds, addDeletedRankingIds, enforceTop3PerUserPerMode, deleteScoreFromOnline } from './ranking_api.js';
+import { submitScoreToOnline, migrateLocalScoresToOnline, getDeletedRankingIds, addDeletedRankingIds, enforceTop3PerUserPerMode, pruneLeaderboardAcrossPeriods, isTimestampInPeriod, getRankingTimestamp, deleteScoreFromOnline } from './ranking_api.js';
 
 export const DEFAULT_PLAYER_TITLES = [
   { minScore: 15000, title: "魚神" },
@@ -2431,8 +2431,10 @@ export class Game {
     sound.fadeOutBGM(1.2);
     sound.playTimeUp();
 
-    // ハイスコア保存
-    this.saveScoreToLeaderboard();
+    // ハイスコア保存（1プレイ終了時に1回のみ実行）
+    const saveResult = this.saveScoreToLeaderboard();
+    this.lastSavedEntry = saveResult?.entry || null;
+    this.lastScoreSubmitPromise = saveResult?.submitPromise || null;
 
     // 紙吹雪
     confetti({
@@ -2443,26 +2445,44 @@ export class Game {
   }
 
   // 称号判定 (管理コンソールの設定リストまたはデフォルトから判定)
-  getPlayerTitle() {
+  getPlayerTitle(targetScore = this.score) {
     const list = this.devConfig?.playerTitles || DEFAULT_PLAYER_TITLES;
     const sorted = [...list].sort((a, b) => b.minScore - a.minScore);
     for (const item of sorted) {
-      if (this.score >= item.minScore) {
+      if (targetScore >= item.minScore) {
         return getLocalizedTitle(item.title);
       }
     }
     return getLocalizedTitle(sorted[sorted.length - 1]?.title || '見習い釣り人');
   }
 
-  // ランキング保存（1プレイヤーにつき最良3つ＋最悪3つの計最大6つ、同スコアは1つのみ）
-  saveScoreToLeaderboard() {
-    const list = this.getLeaderboard();
-    const payload = buildRankingPayload(this.score, {
+  // ランキング保存（5期間[総合・年間・マンスリー・ウィークリー・デイリー]それぞれの各モード×ユーザー上位3件を保持）
+  saveScoreToLeaderboard({ forceSubmit = false, customScore = null } = {}) {
+    let rawList = [];
+    try {
+      const raw = localStorage.getItem('hirame_leaderboard');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          // モックデータは実ストレージに混ぜない
+          rawList = parsed.filter(item => item && !String(item.id || '').startsWith('mock_'));
+        }
+      }
+    } catch (e) {
+      console.error(e);
+    }
+
+    const effectiveScore = customScore !== null ? Number(customScore) : Number(this.score);
+    if (!forceSubmit && (!Number.isFinite(effectiveScore) || effectiveScore <= 0)) {
+      return { list: rawList, entry: null, isEntryKept: false, submitPromise: Promise.resolve(false) };
+    }
+
+    const payload = buildRankingPayload(effectiveScore, {
       mode: this.mode,
       maxCombo: this.maxCombo,
       tag: this.playerTag,
-      title: this.getPlayerTitle(),
-      date: new Date().toLocaleDateString()
+      title: this.getPlayerTitle(effectiveScore),
+      date: new Date().toLocaleDateString('ja-JP')
     });
 
     const entry = {
@@ -2479,28 +2499,37 @@ export class Game {
       synced: false
     };
 
-    list.push(entry);
+    if (entry.score > 0) {
+      rawList.push(entry);
+    }
 
-    // 各カテゴリ(mode)×各ユーザーごとに「自己記録上位3件（同スコアは最新で上書き）」に整理
-    const { kept: trimmedList, removed: displacedList } = enforceTop3PerUserPerMode(list, 3);
+    const nowMs = Date.now();
+    // 総合・年間・マンスリー・ウィークリー・デイリーのいずれかで上位3件に入る記録をすべて保持
+    const { kept: trimmedList, removed: displacedList } = pruneLeaderboardAcrossPeriods(rawList, nowMs, 3);
     localStorage.setItem('hirame_leaderboard', JSON.stringify(trimmedList));
 
-    // 4位以下または古い同スコア記録になったエントリーは削除IDへ記録＆オンラインからも削除
-    const displacedIds = displacedList.map(x => x.id).filter(Boolean);
-    if (displacedIds.length > 0) {
-      addDeletedRankingIds(displacedIds);
-      displacedList.forEach(item => {
-        if (item?.id && !String(item.id).startsWith('mock_')) {
-          deleteScoreFromOnline(item.id, item.internal_user_id || '').catch(() => {});
-        }
+    // 同一ユーザー自身の記録で、全5期間すべてから押し出された不要エントリーのみ削除処理（今回送信分や他人の記録は除外）
+    const selfDisplaced = displacedList.filter(item =>
+      item &&
+      item.id &&
+      item.id !== entry.id &&
+      !String(item.id).startsWith('mock_') &&
+      item.internal_user_id &&
+      item.internal_user_id === entry.internal_user_id
+    );
+    if (selfDisplaced.length > 0) {
+      addDeletedRankingIds(selfDisplaced.map(x => x.id));
+      selfDisplaced.forEach(item => {
+        deleteScoreFromOnline(item.id, item.internal_user_id || '').catch(() => {});
       });
     }
 
-    // 今回の記録が上位3件に残った場合のみオンライン世界ランキングへ送信
+    // 今回の記録がいずれかの期間(デイリー等)で上位3件に入った場合、またはテスト強制送信(forceSubmit)時はオンラインへ送信
     const isEntryKept = trimmedList.some(x => x.id === entry.id);
-    if (isEntryKept) {
+    let submitPromise = Promise.resolve(false);
+    if ((isEntryKept || forceSubmit) && entry.score > 0) {
       try {
-        submitScoreToOnline(entry)
+        submitPromise = submitScoreToOnline(entry)
           .then(ok => {
             if (ok) {
               try {
@@ -2520,27 +2549,36 @@ export class Game {
                 }
               } catch (e) {}
             }
+            return ok;
           })
           .catch(err => {
             console.warn('[Ranking] Online submit background error:', err);
+            return false;
           });
       } catch (e) {}
     }
 
-    return trimmedList;
+    return { list: trimmedList, entry, isEntryKept, submitPromise };
   }
 
-  getLeaderboard(period = 'yearly', mode = 'all') {
+  getLeaderboard(period = 'all', mode = 'all') {
     let list = [];
+    let hasRealStorage = false;
     try {
       const data = localStorage.getItem('hirame_leaderboard');
-      if (data) list = JSON.parse(data);
+      if (data) {
+        const parsed = JSON.parse(data);
+        if (Array.isArray(parsed)) {
+          list = parsed;
+          hasRealStorage = parsed.length > 0;
+        }
+      }
     } catch (e) {
       console.error(e);
     }
     const now = Date.now();
-    if (!list || list.length === 0) {
-      // デフォルトのモックランキングデータ (各期間の検証ができるようタイムスタンプを設定)
+    if (!hasRealStorage) {
+      // 初回未同期時のみのサンプル表示データ (実ストレージへは書き込まない)
       list = [
         { id: "mock_1", name: "築地の一本釣り", tag: "F9xK2A", score: 1850, mode: "hirai", maxCombo: 34, title: "魚影の達人", date: "今日", played_at: new Date(now - 1000 * 60 * 30).toISOString() },
         { id: "mock_2", name: "すし職人ケン", tag: "M3pL8Z", score: 1420, mode: "hirame", maxCombo: 26, title: "魚影の達人", date: "今日", played_at: new Date(now - 1000 * 60 * 120).toISOString() },
@@ -2567,9 +2605,8 @@ export class Game {
 
     const deletedIds = getDeletedRankingIds();
 
-    // 期間 ＆ モードごとのフィルタリング ＆ ブロック除外 ＆ 削除済み除外
+    // 5期間（総合・年間・マンスリー・ウィークリー・デイリー）の暦境界 ＆ モード別フィルタリング
     const filtered = list.filter(item => {
-      // ユーザーが明示的に削除したIDは絶対に除外
       if (item.id && deletedIds.has(item.id)) {
         return false;
       }
@@ -2581,30 +2618,19 @@ export class Game {
         (item.internal_user_id && blockedUsers.includes(item.internal_user_id)) ||
         (item.tag && blockedUsers.includes(item.tag))
       ) {
-        return false; // ランキングに反映させない（ブロック指定）
+        return false;
       }
 
-      // モード別フィルタ
       if (mode && mode !== 'all' && item.mode !== mode) {
         return false;
       }
 
-      if (period === 'yearly') return true;
-      const t = item.played_at ? new Date(item.played_at).getTime() : now;
-      const diffMs = now - t;
-      if (period === 'daily') {
-        return diffMs <= 86400000; // 24時間以内
-      }
-      if (period === 'weekly') {
-        return diffMs <= 86400000 * 7; // 7日以内
-      }
-      if (period === 'monthly') {
-        return diffMs <= 86400000 * 30; // 30日以内
-      }
-      return true;
+      if (!period || period === 'all') return true;
+      const ts = getRankingTimestamp(item);
+      return isTimestampInPeriod(ts, period, now);
     });
 
-    // 各カテゴリ×各ユーザーごとに自己記録上位3件のみ表示（同スコアは最新優先）
+    // 当該期間内における各カテゴリ×各ユーザーごとに自己記録上位3件のみ表示（同スコアは最新優先）
     return enforceTop3PerUserPerMode(filtered, 3).kept;
   }
 

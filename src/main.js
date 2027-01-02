@@ -26,8 +26,11 @@ window.addEventListener('DOMContentLoaded', () => {
     migrateLocalScoresToOnline().catch(err => {
       console.warn('[RankingAPI] Auto migration error:', err);
     }).finally(() => {
-      // 起動直後にオンライン世界ランキングを取得してローカルと統合
-      fetchOnlineLeaderboard('yearly', 'all').then(() => {
+      // 起動直後にオンライン世界ランキング(総合・デイリー)を取得してローカルと統合
+      Promise.all([
+        fetchOnlineLeaderboard('all', 'all').catch(() => {}),
+        fetchOnlineLeaderboard('daily', 'all').catch(() => {})
+      ]).then(() => {
         renderLeaderboard();
         renderResultRanking();
       }).catch(() => { });
@@ -884,7 +887,8 @@ window.addEventListener('DOMContentLoaded', () => {
       localStorage.removeItem('hirame_applied_remote_cfg_ts');
       await Promise.all([
         syncLatestRemoteState({ force: true, showToast: true }),
-        fetchOnlineLeaderboard('yearly', 'all', [], { forceRefresh: true }).catch(() => null)
+        fetchOnlineLeaderboard('all', 'all', [], { forceRefresh: true }).catch(() => null),
+        fetchOnlineLeaderboard('daily', 'all', [], { forceRefresh: true }).catch(() => null)
       ]);
       renderLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode, game.getLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode));
       renderResultRanking(currentResultRankingPeriod, currentResultRankingMode, game.getLeaderboard(currentResultRankingPeriod, currentResultRankingMode));
@@ -1329,10 +1333,10 @@ window.addEventListener('DOMContentLoaded', () => {
     dom.nowPlayingPill.addEventListener('pointercancel', handlePillPointerCancel);
   }
 
-  // ランキングモーダル
-  let currentLeaderboardPeriod = 'yearly';
+  // ランキングモーダル (デフォルトは「総合 (all)」)
+  let currentLeaderboardPeriod = 'all';
   let currentLeaderboardMode = 'all';
-  let currentResultRankingPeriod = 'yearly';
+  let currentResultRankingPeriod = 'all';
   let currentResultRankingMode = 'all';
 
   // 期間タブ
@@ -1363,13 +1367,14 @@ window.addEventListener('DOMContentLoaded', () => {
     sound.playTap();
     renderLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode, game.getLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode));
     dom.leaderboardModal.classList.remove('hidden');
-    // 開いた瞬間に全モードの古いローカル残骸をサーバー最新データで強制クリーンアップしてから再描画
+    // 開いた瞬間に最新データを取得して再描画
     if (getOnlineRankingApiUrl()) {
       Promise.all([
-        fetchOnlineLeaderboard('yearly', 'all', [], { forceRefresh: false }),
+        fetchOnlineLeaderboard('all', 'all', [], { forceRefresh: false }),
         fetchOnlineLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode, [], { forceRefresh: false })
-      ]).then(() => {
-        renderLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode, game.getLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode));
+      ]).then(([, activeOnlineList]) => {
+        const merged = game.getLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode);
+        renderLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode, merged.length > 0 ? merged : (activeOnlineList || []));
       }).catch(() => { });
     }
   });
@@ -1384,10 +1389,11 @@ window.addEventListener('DOMContentLoaded', () => {
     dom.refreshMainRankingBtn.classList.add('icon-spin');
     if (getOnlineRankingApiUrl()) {
       Promise.all([
-        fetchOnlineLeaderboard('yearly', 'all', [], { forceRefresh: true }),
+        fetchOnlineLeaderboard('all', 'all', [], { forceRefresh: true }),
         fetchOnlineLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode, [], { forceRefresh: true })
-      ]).then(() => {
-        renderLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode, game.getLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode));
+      ]).then(([, activeOnlineList]) => {
+        const merged = game.getLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode);
+        renderLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode, merged.length > 0 ? merged : (activeOnlineList || []));
       }).catch(() => {
         renderLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode, game.getLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode));
       }).finally(() => {
@@ -2298,10 +2304,11 @@ window.addEventListener('DOMContentLoaded', () => {
     sound.playTap();
     if (getOnlineRankingApiUrl()) {
       Promise.all([
-        fetchOnlineLeaderboard('yearly', 'all', [], { forceRefresh: true }),
+        fetchOnlineLeaderboard('all', 'all', [], { forceRefresh: true }),
         fetchOnlineLeaderboard(currentResultRankingPeriod, currentResultRankingMode, [], { forceRefresh: true })
-      ]).then(() => {
-        renderResultRanking(currentResultRankingPeriod, currentResultRankingMode, game.getLeaderboard(currentResultRankingPeriod, currentResultRankingMode));
+      ]).then(([, activeOnlineList]) => {
+        const merged = game.getLeaderboard(currentResultRankingPeriod, currentResultRankingMode);
+        renderResultRanking(currentResultRankingPeriod, currentResultRankingMode, merged.length > 0 ? merged : (activeOnlineList || []));
         renderLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode, game.getLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode));
       }).catch(() => {
         renderResultRanking();
@@ -2336,15 +2343,51 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // テスト用スコア送信ボタン (内部ユーザーID動作検証用)
-  dom.btnTestSubmitScore?.addEventListener('click', () => {
+  // テスト用スコア強制送信ボタン (内部ユーザーID動作検証 ＆ デイリー/各期間反映確認用)
+  let lastTestSubmittedGameScore = null;
+  dom.btnTestSubmitScore?.addEventListener('click', async () => {
     sound.playTap();
-    const testScore = game.score > 0 ? game.score : Math.floor(Math.random() * 600 + 400);
-    const payload = buildRankingPayload(testScore, { mode: game.mode, maxCombo: game.maxCombo });
-    game.score = payload.score;
-    game.saveScoreToLeaderboard();
-    renderResultRanking();
-    appendLog(dom.rankingIdentityLog, `🚀 テスト送信: [${payload.internal_user_id.slice(0, 8)}...] ${payload.player_name} (${payload.score}pt)`);
+    if (dom.btnTestSubmitScore) dom.btnTestSubmitScore.disabled = true;
+    try {
+      // 直前の実プレイスコアが未テストならそのスコアを使用、既に同スコア送信済みまたは0pt以下ならランダム検証スコアを発行
+      let testScore = (game.score > 0 && lastTestSubmittedGameScore !== game.score)
+        ? game.score
+        : Math.floor(Math.random() * 900 + 500);
+      if (game.score > 0) lastTestSubmittedGameScore = game.score;
+
+      const saveRes = game.saveScoreToLeaderboard({ forceSubmit: true, customScore: testScore });
+      const entry = saveRes?.entry;
+
+      // 確認しやすいようリザルトランキング表示タブを「⏰ デイリー」へ自動切替して即時描画
+      currentResultRankingPeriod = 'daily';
+      document.querySelectorAll('#resultRankingTabs .ranking-tab-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.period === 'daily');
+      });
+      renderResultRanking('daily', currentResultRankingMode, game.getLeaderboard('daily', currentResultRankingMode));
+
+      appendLog(
+        dom.rankingIdentityLog,
+        `🚀 テスト強制送信中: [${(entry?.internal_user_id || '').slice(0, 8)}...] ${entry?.name || ''} (${testScore}pt / ${entry?.mode || game.mode})`
+      );
+
+      const onlineOk = await (saveRes?.submitPromise || Promise.resolve(false));
+      if (onlineOk) {
+        const dailyOnline = await fetchOnlineLeaderboard('daily', currentResultRankingMode, [], { forceRefresh: true }).catch(() => []);
+        const mergedDaily = game.getLeaderboard('daily', currentResultRankingMode);
+        renderResultRanking('daily', currentResultRankingMode, mergedDaily.length > 0 ? mergedDaily : dailyOnline);
+        renderLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode, game.getLeaderboard(currentLeaderboardPeriod, currentLeaderboardMode));
+
+        if (saveRes?.isEntryKept) {
+          appendLog(dom.rankingIdentityLog, `✅ GASサーバー送信＆記録完了！デイリー/週間/月間/年間に反映されました (${testScore}pt)`);
+        } else {
+          appendLog(dom.rankingIdentityLog, `ℹ️ GAS送信完了（※本日の同モード自己ベスト上位3件より低いため上位3枠外: ${testScore}pt）`);
+        }
+      } else {
+        appendLog(dom.rankingIdentityLog, `⚠️ オンライン送信失敗（ローカルのデイリーランキングには保存済: ${testScore}pt）`);
+      }
+    } finally {
+      if (dom.btnTestSubmitScore) dom.btnTestSubmitScore.disabled = false;
+    }
   });
 
   // キャンバスタップ / クリックイベント (マルチタッチ・スマホ対応)
@@ -2429,15 +2472,14 @@ window.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // リザルト画面への遷移検出
+    // リザルト画面への遷移検出 (スコア保存自体は game.endGame() 内で1回完了済みのため二重保存しない)
     if (game.state === GAME_STATES.RESULT && dom.resultModal.classList.contains('hidden')) {
+      lastTestSubmittedGameScore = null;
       dom.resultScore.innerText = `${game.score} pt`;
       dom.resultTitleBadge.innerText = game.getPlayerTitle();
       dom.resultMaxCombo.innerText = game.maxCombo;
       dom.resultCatchCount.innerText = `${game.correctCount} ${t('countUnit')}`;
 
-      // スコアをランキングに記録して画面に表示
-      game.saveScoreToLeaderboard();
       renderResultRanking();
       showResultLore();
       appendLog(dom.rankingIdentityLog, `🏆 本日の水揚げ結果: ${game.score} pt (${game.getPlayerTitle()})`);
@@ -2445,11 +2487,18 @@ window.addEventListener('DOMContentLoaded', () => {
       dom.resultModal.classList.remove('hidden');
       trackEvent('game_over', { score: game.score, combo: game.maxCombo, mode: game.mode });
 
-      // オンラインから最新世界ランキングを取得してリザルトランキングを最新化
+      // スコアのオンライン送信完了を待ってから最新世界ランキングを再取得してリザルトランキングを更新
       if (getOnlineRankingApiUrl()) {
-        fetchOnlineLeaderboard(currentResultRankingPeriod, currentResultRankingMode).then(() => {
-          renderResultRanking();
-        }).catch(() => { });
+        Promise.resolve(game.lastScoreSubmitPromise)
+          .catch(() => false)
+          .then(() => Promise.all([
+            fetchOnlineLeaderboard('daily', currentResultRankingMode, [], { forceRefresh: true }),
+            fetchOnlineLeaderboard(currentResultRankingPeriod, currentResultRankingMode, [], { forceRefresh: true })
+          ]))
+          .then(() => {
+            renderResultRanking(currentResultRankingPeriod, currentResultRankingMode, game.getLeaderboard(currentResultRankingPeriod, currentResultRankingMode));
+          })
+          .catch(() => { });
       }
     }
   }

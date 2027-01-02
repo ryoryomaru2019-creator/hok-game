@@ -104,11 +104,90 @@ export function getRankingTimestamp(item) {
     const t = Date.parse(item.played_at);
     if (!Number.isNaN(t)) return t;
   }
+  if (item.played_time && Number.isFinite(Number(item.played_time))) {
+    return Number(item.played_time);
+  }
   if (item.id && typeof item.id === 'string') {
     const m = item.id.match(/lb_(\d{10,})/);
     if (m) return Number(m[1]) || 0;
   }
   return 0;
+}
+
+// 日本標準時 (JST: UTC+9) オフセット — クライアント・GASサーバー間で暦境界を完全一致させる
+export const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+/**
+ * グレゴリオ暦うるう年判定
+ */
+export function isLeapYear(year) {
+  return (year % 4 === 0 && year % 100 !== 0) || (year % 400 === 0);
+}
+
+/**
+ * 指定年・月(0〜11)の最終日（うるう年計算対応）を取得
+ */
+export function getDaysInMonth(year, monthIndex0) {
+  const days = [31, isLeapYear(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return days[monthIndex0] || 30;
+}
+
+/**
+ * 5つのランキング期間の厳密な開始〜終了タイムスタンプ(ms)を算出 (JST基準 00:00:00.000 〜 23:59:59.999)
+ * - all     (総合): すべての過去〜現在（2年前などの過去最高スコアも維持）
+ * - yearly  (年間): その年の 1月1日 00:00:00.000 〜 12月31日 23:59:59.999
+ * - monthly (マンスリー): その月の初日 00:00:00.000 〜 その月の最終日(うるう年計算) 23:59:59.999
+ * - weekly  (ウィークリー): その週の初日(日曜) 00:00:00.000 〜 週の最終日(土曜) 23:59:59.999
+ * - daily   (デイリー): その日の 00:00:00.000 〜 その日の 23:59:59.999
+ */
+export function getPeriodBounds(period = 'all', refNowMs = Date.now()) {
+  if (!period || period === 'all') {
+    return { startMs: -Infinity, endMs: Infinity };
+  }
+
+  const jstNow = new Date(refNowMs + JST_OFFSET_MS);
+  const y = jstNow.getUTCFullYear();
+  const m = jstNow.getUTCMonth(); // 0..11
+  const d = jstNow.getUTCDate();  // 1..31
+  const dow = jstNow.getUTCDay(); // 0(日曜) .. 6(土曜)
+
+  if (period === 'yearly') {
+    return {
+      startMs: Date.UTC(y, 0, 1, 0, 0, 0, 0) - JST_OFFSET_MS,
+      endMs: Date.UTC(y, 11, 31, 23, 59, 59, 999) - JST_OFFSET_MS
+    };
+  }
+  if (period === 'monthly') {
+    const lastDay = getDaysInMonth(y, m);
+    return {
+      startMs: Date.UTC(y, m, 1, 0, 0, 0, 0) - JST_OFFSET_MS,
+      endMs: Date.UTC(y, m, lastDay, 23, 59, 59, 999) - JST_OFFSET_MS
+    };
+  }
+  if (period === 'weekly') {
+    return {
+      startMs: Date.UTC(y, m, d - dow, 0, 0, 0, 0) - JST_OFFSET_MS,
+      endMs: Date.UTC(y, m, d - dow + 6, 23, 59, 59, 999) - JST_OFFSET_MS
+    };
+  }
+  if (period === 'daily') {
+    return {
+      startMs: Date.UTC(y, m, d, 0, 0, 0, 0) - JST_OFFSET_MS,
+      endMs: Date.UTC(y, m, d, 23, 59, 59, 999) - JST_OFFSET_MS
+    };
+  }
+
+  return { startMs: -Infinity, endMs: Infinity };
+}
+
+/**
+ * 指定タイムスタンプ(ms)が該当期間の暦範囲内に含まれるか判定
+ */
+export function isTimestampInPeriod(ts, period = 'all', refNowMs = Date.now()) {
+  if (!period || period === 'all') return true;
+  if (!Number.isFinite(ts) || ts <= 0) return false;
+  const { startMs, endMs } = getPeriodBounds(period, refNowMs);
+  return ts >= startMs && ts <= endMs;
 }
 
 /**
@@ -183,13 +262,76 @@ export function enforceTop3PerUserPerMode(list, maxPerUserMode = 3) {
 }
 
 /**
+ * 5つの全有効期間（総合・年間・マンスリー・ウィークリー・デイリー）のいずれかで
+ * 各モード×各ユーザーの上位3件に入る記録をすべて保護して保持する
+ * - 2年前の過去最高スコア（総合）を維持しつつ、今年・今月・今週・今日の自己ベスト上位3件も破棄せず保持する
+ */
+export function pruneLeaderboardAcrossPeriods(list, refNowMs = Date.now(), maxPerUserMode = 3) {
+  if (!Array.isArray(list)) return { kept: [], removed: [] };
+
+  const uniqueById = [];
+  const seenIds = new Set();
+  const duplicateRemoved = [];
+
+  for (const item of list) {
+    if (!item || typeof Number(item.score) !== 'number' || Number(item.score) <= 0) continue;
+    if (item.id) {
+      if (seenIds.has(item.id)) {
+        duplicateRemoved.push(item);
+        continue;
+      }
+      seenIds.add(item.id);
+    }
+    uniqueById.push(item);
+  }
+
+  const periods = ['all', 'yearly', 'monthly', 'weekly', 'daily'];
+  const keptIdSet = new Set();
+  const keptObjects = new Set();
+
+  for (const p of periods) {
+    const subset = p === 'all'
+      ? uniqueById
+      : uniqueById.filter(it => isTimestampInPeriod(getRankingTimestamp(it), p, refNowMs));
+    const { kept: pKept } = enforceTop3PerUserPerMode(subset, maxPerUserMode);
+    for (const k of pKept) {
+      if (k.id) keptIdSet.add(k.id);
+      keptObjects.add(k);
+    }
+  }
+
+  const kept = [];
+  const removed = [...duplicateRemoved];
+  for (const item of uniqueById) {
+    const isKept = (item.id && keptIdSet.has(item.id)) || keptObjects.has(item);
+    if (isKept) {
+      kept.push(item);
+    } else {
+      removed.push(item);
+    }
+  }
+
+  kept.sort((a, b) => {
+    const scoreDiff = Number(b.score) - Number(a.score);
+    if (scoreDiff !== 0) return scoreDiff;
+    return getRankingTimestamp(b) - getRankingTimestamp(a);
+  });
+
+  return { kept, removed };
+}
+
+/**
  * オンラインから取得したランキングデータをローカルストレージ (hirame_leaderboard) に同期保存
- * - authoritative=true の場合、サーバー側で削除・整理された古い順位をスマホの localStorage からも確実に除去する
+ * - authoritative=true の場合、当該期間スコープ内でサーバー側から削除された古い順位をローカルからも除去する
+ * - より狭い期間（例: 総合取得時の「今年/今月/今週/今日」のスコア）は勝手に消去しないよう保護する
  * @param {Array} onlineEntries 
  * @param {Object} options
  */
-export function mergeOnlineEntriesToLocal(onlineEntries, { period = 'yearly', mode = 'all', authoritative = false, forceRefresh = false } = {}) {
+export function mergeOnlineEntriesToLocal(onlineEntries, { period = 'all', mode = 'all', authoritative = false, forceRefresh = false, deletedIdsFromServer = [] } = {}) {
   if (!Array.isArray(onlineEntries)) return;
+  if (Array.isArray(deletedIdsFromServer) && deletedIdsFromServer.length > 0) {
+    addDeletedRankingIds(deletedIdsFromServer);
+  }
   if (!authoritative && onlineEntries.length === 0) return;
   try {
     const deletedIds = getDeletedRankingIds();
@@ -225,32 +367,32 @@ export function mergeOnlineEntriesToLocal(onlineEntries, { period = 'yearly', mo
       normalizedOnline.push(newEntry);
     }
 
+    // 広い期間(例: all)のTop3取得結果には、狭い期間(例: daily)専用の下位スコアが含まれないため保護する
+    const narrowerPeriodMap = {
+      all: 'yearly',
+      yearly: 'monthly',
+      monthly: 'weekly',
+      weekly: 'daily',
+      daily: null
+    };
+    const protectedSubPeriod = narrowerPeriodMap[period] || null;
+
     let baseList = [];
     if (authoritative) {
-      // 取得スコープ外のデータのみローカルから温存し、取得スコープ内の古いキャッシュ・削除済み順位・モックは全てサーバー最新値で置き換える
       baseList = localList.filter(item => {
         if (!item) return false;
         if (String(item.id || '').startsWith('mock_')) return false;
         if (item.id && deletedIds.has(item.id)) return false;
-        if (item.id && onlineIdSet.has(item.id)) return false; // サーバー側最新データで上書き
+        if (item.id && onlineIdSet.has(item.id)) return false; // サーバー最新値で上書き
 
         const itemMode = (item.mode || 'karei').toString().toLowerCase();
         const inModeScope = (mode === 'all' || !mode || itemMode === mode);
+        const ts = getRankingTimestamp(item) || now;
+        const inPeriodScope = isTimestampInPeriod(ts, period, now);
+        const inProtectedSubPeriod = protectedSubPeriod ? isTimestampInPeriod(ts, protectedSubPeriod, now) : false;
 
-        let inPeriodScope = true;
-        if (period !== 'yearly' && period !== 'all') {
-          const ts = getRankingTimestamp(item) || now;
-          const diff = now - ts;
-          if (period === 'daily') inPeriodScope = diff <= 86400000;
-          else if (period === 'weekly') inPeriodScope = diff <= 86400000 * 7;
-          else if (period === 'monthly') inPeriodScope = diff <= 86400000 * 30;
-        }
-
-        if (inModeScope && inPeriodScope) {
-          // 手動更新ボタン押下時(forceRefresh)はスコープ内の古いローカル残骸を完全消去
+        if (inModeScope && inPeriodScope && !inProtectedSubPeriod) {
           if (forceRefresh) return false;
-          // プレイ直後（送信完了前・2分以内の未同期スコア）のみ一時保護
-          const ts = getRankingTimestamp(item);
           const isJustPlayedUnsynced = item.synced === false && ts > 0 && (now - ts < 120000);
           return isJustPlayedUnsynced;
         }
@@ -261,6 +403,7 @@ export function mergeOnlineEntriesToLocal(onlineEntries, { period = 'yearly', mo
       const existingIds = new Set(onlineIdSet);
       baseList = localList.filter(item => {
         if (!item) return false;
+        if (String(item.id || '').startsWith('mock_')) return false;
         if (item.id && deletedIds.has(item.id)) return false;
         if (item.id && existingIds.has(item.id)) return false;
         return true;
@@ -268,9 +411,9 @@ export function mergeOnlineEntriesToLocal(onlineEntries, { period = 'yearly', mo
     }
 
     const combined = [...normalizedOnline, ...baseList];
-    const { kept } = enforceTop3PerUserPerMode(combined, 3);
+    const { kept } = pruneLeaderboardAcrossPeriods(combined, now, 3);
     localStorage.setItem('hirame_leaderboard', JSON.stringify(kept));
-    console.log(`[RankingAPI] 🌐 オンラインランキング同期完了 (server=${normalizedOnline.length}件 -> local保持=${kept.length}件, authoritative=${authoritative})`);
+    console.log(`[RankingAPI] 🌐 オンラインランキング同期完了 (period=${period}, server=${normalizedOnline.length}件 -> local保持=${kept.length}件)`);
   } catch (err) {
     console.warn('[RankingAPI] mergeOnlineEntriesToLocal failed', err);
   }
@@ -348,8 +491,18 @@ export async function migrateLocalScoresToOnline() {
   return false;
 }
 
+export function clearRankingResponseCache() {
+  try {
+    Object.keys(localStorage).forEach(k => {
+      if (k.startsWith(STORAGE_KEYS.CACHE_PREFIX)) {
+        localStorage.removeItem(k);
+      }
+    });
+  } catch (e) {}
+}
+
 /**
- * スコアをオンラインに送信（プレイ終了時）
+ * スコアをオンラインに送信（プレイ終了時 / テスト送信時）
  */
 export async function submitScoreToOnline(entry) {
   const apiUrl = getOnlineRankingApiUrl();
@@ -360,18 +513,27 @@ export async function submitScoreToOnline(entry) {
     ...entry
   };
 
+  const onSubmitted = () => {
+    clearRankingResponseCache();
+    // 送信直後にデイリー・総合の最新世界ランキングをバックグラウンド取得してローカルに統合
+    Promise.all([
+      fetchOnlineLeaderboard('daily', 'all').catch(() => {}),
+      fetchOnlineLeaderboard('all', 'all').catch(() => {})
+    ]).catch(() => {});
+  };
+
   try {
     // 1. POST試行 (text/plain で送信してCORSプリフライトを回避)
     const res = await fetch(apiUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload),
-      mode: 'cors'
+      mode: 'cors',
+      cache: 'no-store'
     });
     const data = await res.json();
     if (data && data.status === 'ok') {
-      // 送信直後に最新世界ランキングをバックグラウンド取得してローカルにマージ
-      fetchOnlineLeaderboard('yearly', 'all').catch(() => {});
+      onSubmitted();
       return true;
     }
     return false;
@@ -380,10 +542,14 @@ export async function submitScoreToOnline(entry) {
     try {
       const sep = apiUrl.includes('?') ? '&' : '?';
       const encoded = encodeURIComponent(JSON.stringify(payload));
-      const res = await fetch(`${apiUrl}${sep}action=submit&data=${encoded}`, { method: 'GET', mode: 'cors' });
+      const res = await fetch(`${apiUrl}${sep}action=submit&data=${encoded}&_t=${Date.now()}`, {
+        method: 'GET',
+        mode: 'cors',
+        cache: 'no-store'
+      });
       const data = await res.json();
       if (data && data.status === 'ok') {
-        fetchOnlineLeaderboard('yearly', 'all').catch(() => {});
+        onSubmitted();
         return true;
       }
       return false;
@@ -396,22 +562,16 @@ export async function submitScoreToOnline(entry) {
 
 /**
  * オンラインから世界ランキング一覧を取得
- * @param {string} period 'yearly' | 'monthly' | 'weekly' | 'daily'
+ * @param {string} period 'all' | 'yearly' | 'monthly' | 'weekly' | 'daily'
  * @param {string} mode 'all' | 'karei' | 'hirame' | 'hirai'
  * @param {Array} fallbackList 通信失敗時のローカルデータ
  */
-export async function fetchOnlineLeaderboard(period = 'yearly', mode = 'all', fallbackList = [], { forceRefresh = false } = {}) {
+export async function fetchOnlineLeaderboard(period = 'all', mode = 'all', fallbackList = [], { forceRefresh = false } = {}) {
   const apiUrl = getOnlineRankingApiUrl();
   if (!apiUrl) return fallbackList;
 
   if (forceRefresh) {
-    try {
-      Object.keys(localStorage).forEach(k => {
-        if (k.startsWith(STORAGE_KEYS.CACHE_PREFIX)) {
-          localStorage.removeItem(k);
-        }
-      });
-    } catch (e) {}
+    clearRankingResponseCache();
   }
 
   try {
@@ -422,28 +582,42 @@ export async function fetchOnlineLeaderboard(period = 'yearly', mode = 'all', fa
     const data = await res.json();
 
     if (data && data.status === 'ok' && Array.isArray(data.rankings)) {
+      const serverDeletedIds = Array.isArray(data.deletedIds) ? data.deletedIds : [];
+      if (serverDeletedIds.length > 0) {
+        addDeletedRankingIds(serverDeletedIds);
+      }
+
+      const now = Date.now();
       const deletedIds = getDeletedRankingIds();
-      // ユーザー削除済みIDの除外 & ID重複排除
+      // ユーザー削除済みIDの除外 & ID重複排除 & 暦境界の厳格チェック
       const rawUnique = [];
       const seenIds = new Set();
       for (const item of data.rankings) {
         if (!item) continue;
         if (item.id && (deletedIds.has(item.id) || seenIds.has(item.id))) continue;
+        const ts = getRankingTimestamp(item);
+        if (period !== 'all' && !isTimestampInPeriod(ts, period, now)) continue;
         if (item.id) seenIds.add(item.id);
         rawUnique.push(item);
       }
 
-      // 各カテゴリ×各ユーザーごとに自己記録上位3件のみ保持（同スコアは最新優先）
+      // 当該期間内における各カテゴリ×各ユーザーごとの自己記録上位3件のみ保持（同スコアは最新優先）
       const { kept: uniqueList } = enforceTop3PerUserPerMode(rawUnique, 3);
 
-      // オンラインの最新レコードでローカルストレージ (hirame_leaderboard) を権威的に更新（削除済み過去順位も除去）
-      mergeOnlineEntriesToLocal(rawUnique, { period, mode, authoritative: true, forceRefresh });
+      // オンラインの最新レコードでローカルストレージ (hirame_leaderboard) を期間保護付きで更新
+      mergeOnlineEntriesToLocal(uniqueList, {
+        period,
+        mode,
+        authoritative: true,
+        forceRefresh,
+        deletedIdsFromServer: serverDeletedIds
+      });
 
       // キャッシュ更新
       try {
         const cacheKey = `${STORAGE_KEYS.CACHE_PREFIX}${period}_${mode}`;
         localStorage.setItem(cacheKey, JSON.stringify({
-          timestamp: Date.now(),
+          timestamp: now,
           rankings: uniqueList
         }));
       } catch (e) {}
@@ -453,12 +627,14 @@ export async function fetchOnlineLeaderboard(period = 'yearly', mode = 'all', fa
     console.debug('[RankingAPI] Fetch online rankings failed, using fallback/cache:', err);
     // キャッシュからの復元を試行
     try {
+      const now = Date.now();
       const cacheKey = `${STORAGE_KEYS.CACHE_PREFIX}${period}_${mode}`;
       const cached = localStorage.getItem(cacheKey);
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed?.rankings) && parsed.rankings.length > 0) {
-          return parsed.rankings;
+          const validCached = parsed.rankings.filter(it => period === 'all' || isTimestampInPeriod(getRankingTimestamp(it), period, now));
+          if (validCached.length > 0) return validCached;
         }
       }
     } catch (e) {}

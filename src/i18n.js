@@ -34,10 +34,12 @@ export const translations = {
     namePlaceholder: "名前を入力...",
     
     // 期間切替タブ
+    periodAll: "🏆 総合ランキング",
     periodYearly: "👑 年間ランキング",
     periodMonthly: "📅 マンスリー",
     periodWeekly: "📆 ウィークリー",
     periodDaily: "⏰ デイリー",
+    periodAllShort: "🏆 総合",
     periodYearlyShort: "👑 年間",
     periodMonthlyShort: "📅 マンスリー",
     periodWeeklyShort: "📆 ウィークリー",
@@ -177,10 +179,12 @@ export const translations = {
     namePlaceholder: "Enter your name...",
     
     // 期間切替タブ
+    periodAll: "🏆 Overall",
     periodYearly: "👑 Yearly",
     periodMonthly: "📅 Monthly",
     periodWeekly: "📆 Weekly",
     periodDaily: "⏰ Daily",
+    periodAllShort: "🏆 All",
     periodYearlyShort: "👑 Yearly",
     periodMonthlyShort: "📅 Monthly",
     periodWeeklyShort: "📆 Weekly",
@@ -314,10 +318,12 @@ export const translations = {
     namePlaceholder: "이름 입력...",
     
     // 期間切替タブ
+    periodAll: "🏆 종합 랭킹",
     periodYearly: "👑 연간 랭킹",
     periodMonthly: "📅 월간 랭킹",
     periodWeekly: "📆 주간 랭킹",
     periodDaily: "⏰ 일일 랭킹",
+    periodAllShort: "🏆 종합",
     periodYearlyShort: "👑 연간",
     periodMonthlyShort: "📅 월간",
     periodWeeklyShort: "📆 주간",
@@ -451,10 +457,12 @@ export const translations = {
     namePlaceholder: "输入昵称...",
     
     // 期間切替タブ
+    periodAll: "🏆 总榜",
     periodYearly: "👑 年度榜",
     periodMonthly: "📅 月榜",
     periodWeekly: "📆 周榜",
     periodDaily: "⏰ 日榜",
+    periodAllShort: "🏆 总榜",
     periodYearlyShort: "👑 年度",
     periodMonthlyShort: "📅 月榜",
     periodWeeklyShort: "📆 周榜",

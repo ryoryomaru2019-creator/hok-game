@@ -138,17 +138,18 @@ function doGet(e) {
     }
 
     // 4. ランキング取得 (action === 'get')
-    const mode = params.mode || 'all';      // 'all' | 'karei' | 'hirame' | 'hirai'
-    const period = params.period || 'yearly';// 'yearly' | 'monthly' | 'weekly' | 'daily'
+    const mode = params.mode || 'all';       // 'all' | 'karei' | 'hirame' | 'hirai'
+    const period = params.period || 'all';   // 'all' | 'yearly' | 'monthly' | 'weekly' | 'daily'
     const limit = Math.min(100, Math.max(10, parseInt(params.limit, 10) || 50));
 
-    const rankings = queryRankings(mode, period, limit);
+    const queryRes = queryRankings(mode, period, limit);
     return makeJsonResponse({
       status: 'ok',
       mode: mode,
       period: period,
-      count: rankings.length,
-      rankings: rankings,
+      count: queryRes.rankings.length,
+      rankings: queryRes.rankings,
+      deletedIds: queryRes.deletedIds,
       timestamp: Date.now()
     });
   } catch (err) {
@@ -245,34 +246,87 @@ function handleScoreDeletion(id, internalUserId) {
   return makeJsonResponse({ status: deleted ? 'ok' : 'not_found', deleted: deleted });
 }
 
-// ランキング抽出＆集計（1プレイヤー最大保持件数制御 ＆ ソート）
+// 日本標準時 (JST: UTC+9) での暦期間境界算出 (うるう年計算対応)
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+function isLeapYear(year) {
+  return (year % 4 === 0 && year % 100 !== 0) || (year % 400 === 0);
+}
+
+function getDaysInMonth(year, monthIndex0) {
+  const days = [31, isLeapYear(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return days[monthIndex0] || 30;
+}
+
+function getPeriodBoundsJST(period, refNowMs) {
+  if (!period || period === 'all') {
+    return { startMs: -Infinity, endMs: Infinity };
+  }
+  const jstNow = new Date(refNowMs + JST_OFFSET_MS);
+  const y = jstNow.getUTCFullYear();
+  const m = jstNow.getUTCMonth(); // 0..11
+  const d = jstNow.getUTCDate();  // 1..31
+  const dow = jstNow.getUTCDay(); // 0(日曜)..6(土曜)
+
+  if (period === 'yearly') {
+    return {
+      startMs: Date.UTC(y, 0, 1, 0, 0, 0, 0) - JST_OFFSET_MS,
+      endMs: Date.UTC(y, 11, 31, 23, 59, 59, 999) - JST_OFFSET_MS
+    };
+  }
+  if (period === 'monthly') {
+    const lastDay = getDaysInMonth(y, m);
+    return {
+      startMs: Date.UTC(y, m, 1, 0, 0, 0, 0) - JST_OFFSET_MS,
+      endMs: Date.UTC(y, m, lastDay, 23, 59, 59, 999) - JST_OFFSET_MS
+    };
+  }
+  if (period === 'weekly') {
+    return {
+      startMs: Date.UTC(y, m, d - dow, 0, 0, 0, 0) - JST_OFFSET_MS,
+      endMs: Date.UTC(y, m, d - dow + 6, 23, 59, 59, 999) - JST_OFFSET_MS
+    };
+  }
+  if (period === 'daily') {
+    return {
+      startMs: Date.UTC(y, m, d, 0, 0, 0, 0) - JST_OFFSET_MS,
+      endMs: Date.UTC(y, m, d, 23, 59, 59, 999) - JST_OFFSET_MS
+    };
+  }
+  return { startMs: -Infinity, endMs: Infinity };
+}
+
+// ランキング抽出＆集計（5期間の暦境界フィルタ ＆ 各期間・各モード・1プレイヤー上位3件制御）
 function queryRankings(mode, period, limit) {
   const sheet = getOrCreateSheet();
   const rows = sheet.getDataRange().getValues();
-  if (rows.length <= 1) return [];
+  if (rows.length <= 1) return { rankings: [], deletedIds: [] };
 
   const now = Date.now();
-  const MS_DAY = 24 * 60 * 60 * 1000;
-  let periodMs = 365 * MS_DAY;
-  if (period === 'daily') periodMs = 1 * MS_DAY;
-  else if (period === 'weekly') periodMs = 7 * MS_DAY;
-  else if (period === 'monthly') periodMs = 30 * MS_DAY;
+  const bounds = getPeriodBoundsJST(period, now);
 
   const validEntries = [];
+  const deletedIds = [];
   for (let i = 1; i < rows.length; i++) {
     const r = rows[i];
+    const rowId = String(r[0] || '');
     const isDeleted = !!r[10];
-    if (isDeleted) continue;
+    if (isDeleted) {
+      if (rowId) deletedIds.push(rowId);
+      continue;
+    }
 
     const rowMode = String(r[5] || '').toLowerCase();
     if (mode !== 'all' && rowMode !== mode) continue;
 
     const playedAtStr = r[8] || r[9];
     const playedTime = new Date(playedAtStr).getTime();
-    if (isNaN(playedTime) || (now - playedTime > periodMs)) continue;
+    if (period !== 'all') {
+      if (isNaN(playedTime) || playedTime < bounds.startMs || playedTime > bounds.endMs) continue;
+    }
 
     validEntries.push({
-      id: String(r[0]),
+      id: rowId,
       internal_user_id: String(r[1]),
       name: String(r[2]),
       tag: String(r[3]),
@@ -280,13 +334,13 @@ function queryRankings(mode, period, limit) {
       mode: rowMode,
       maxCombo: Number(r[6]) || 0,
       title: String(r[7]),
-      played_at: String(playedAtStr),
-      played_time: playedTime,
-      date: formatDateRelative(playedTime, now)
+      played_at: playedAtStr instanceof Date ? playedAtStr.toISOString() : String(playedAtStr),
+      played_time: isNaN(playedTime) ? 0 : playedTime,
+      date: isNaN(playedTime) ? '' : formatDateRelative(playedTime, now)
     });
   }
 
-  // 各モード(karei / hirame / hirai) × プレイヤーごとにハイスコア順（同スコアは最新優先）で上位3件のみ保持
+  // 当該期間内における各モード(karei / hirame / hirai) × プレイヤーごとにハイスコア順（同スコアは最新優先）で上位3件のみ保持
   const playerMap = {};
   const seenIds = {};
   for (let i = 0; i < validEntries.length; i++) {
@@ -317,12 +371,14 @@ function queryRankings(mode, period, limit) {
       seenScores[s] = true;
       deduped.push(list[i]);
     }
-    // 各モード×1人あたり最大3件までランキングに掲載
     result.push(...deduped.slice(0, 3));
   });
 
   result.sort((a, b) => b.score - a.score || (b.played_time || 0) - (a.played_time || 0));
-  return result.slice(0, limit);
+  return {
+    rankings: result.slice(0, limit),
+    deletedIds: deletedIds
+  };
 }
 
 function formatDateRelative(playedTime, now) {
