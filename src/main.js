@@ -1437,6 +1437,8 @@ window.addEventListener('DOMContentLoaded', () => {
           : `<span class="self-ranking-spacer"></span>`;
 
         const comboText = (item.maxCombo !== undefined && item.maxCombo !== null) ? item.maxCombo : 0;
+        const modeIcon = item.mode === 'hirame' ? '🦈' : (item.mode === 'hirai' ? '⚖️' : '🐟');
+        const modeHint = mode === 'all' ? `<span style="font-size:10px; opacity:0.85;" title="${item.mode || 'karei'}">${modeIcon}</span>` : '';
         return `
           <div class="leaderboard-item ${isTop3 ? 'top3' : ''} ${isSelf ? 'is-self' : ''}" style="display:flex; align-items:center; padding:6px 8px; gap:6px;">
             <div style="display:flex; align-items:center; gap:4px; flex-shrink:0; min-width:32px;">
@@ -1450,7 +1452,7 @@ window.addEventListener('DOMContentLoaded', () => {
                 </span>
                 ${isSelf ? `<span style="font-size:10px; color:#38bdf8; font-weight:800; flex-shrink:0;">👤(${t('you')})</span>` : ''}
               </div>
-              <span style="font-size:10px; color:#94a3b8; font-family:monospace; line-height:1.2;">#${item.tag || '---'}</span>
+              <span style="font-size:10px; color:#94a3b8; font-family:monospace; line-height:1.2;">#${item.tag || '---'} ${modeHint}</span>
             </div>
             <div style="display:flex; flex-direction:column; align-items:flex-end; justify-content:center; flex-shrink:0; text-align:right;">
               <span style="font-size:12px; font-weight:800; color:#38bdf8; line-height:1.2;">${item.score} pt</span>
@@ -2194,6 +2196,8 @@ window.addEventListener('DOMContentLoaded', () => {
           : `<span class="self-ranking-spacer"></span>`;
 
         const comboText = (item.maxCombo !== undefined && item.maxCombo !== null) ? item.maxCombo : 0;
+        const modeIcon = item.mode === 'hirame' ? '🦈' : (item.mode === 'hirai' ? '⚖️' : '🐟');
+        const modeHint = mode === 'all' ? `<span style="font-size:10px; opacity:0.85;" title="${item.mode || 'karei'}">${modeIcon}</span>` : '';
         return `
           <div class="result-ranking-row ${isSelf ? 'current-user' : ''}" style="display:flex; align-items:center; padding:5px 8px; gap:6px;">
             <div style="display:flex; align-items:center; gap:4px; flex-shrink:0; min-width:30px;">
@@ -2207,7 +2211,7 @@ window.addEventListener('DOMContentLoaded', () => {
                 </span>
                 ${isSelf ? `<span style="font-size:10px; color:#38bdf8; font-weight:800; flex-shrink:0;">👤(${t('you')})</span>` : ''}
               </div>
-              <span style="font-size:10px; color:#94a3b8; font-family:monospace; line-height:1.1;">#${item.tag || '---'}</span>
+              <span style="font-size:10px; color:#94a3b8; font-family:monospace; line-height:1.1;">#${item.tag || '---'} ${modeHint}</span>
             </div>
             <div style="display:flex; flex-direction:column; align-items:flex-end; justify-content:center; flex-shrink:0; text-align:right;">
               <span class="rank-score" style="font-size:12px; font-weight:800; color:#38bdf8; line-height:1.2;">${item.score} pt</span>

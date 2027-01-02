@@ -9003,7 +9003,10 @@ window.addEventListener('DOMContentLoaded', () => {
 
       const now = Date.now();
       // 絞り込み
-      const filtered = allEntries.filter(entry => {
+      const rawFiltered = allEntries.filter(entry => {
+        if (!entry || typeof Number(entry.score) !== 'number' || Number(entry.score) <= 0) {
+          return false;
+        }
         if (entry.id && deletedIds.has(entry.id)) {
           return false;
         }
@@ -9028,6 +9031,11 @@ window.addEventListener('DOMContentLoaded', () => {
         }
         return true;
       });
+
+      // 表示中のカテゴリ（全モード or 各派閥）ごとに1ユーザー上位3件に揃える
+      const filtered = enforceTop3PerUserPerMode(rawFiltered, 3, {
+        groupByMode: Boolean(currentMode && currentMode !== 'all')
+      }).kept;
 
       // カウンター更新
       if (rankingTotalCount) rankingTotalCount.innerText = allEntries.length;

@@ -149,6 +149,7 @@ function doGet(e) {
       period: period,
       count: queryRes.rankings.length,
       rankings: queryRes.rankings,
+      perModeRankings: queryRes.perModeRankings,
       deletedIds: queryRes.deletedIds,
       timestamp: Date.now()
     });
@@ -184,66 +185,84 @@ function doPost(e) {
   }
 }
 
-// スコア登録処理（単一レコードまたはマイグレーション用配列対応）
+// スコア登録処理（単一レコードまたはマイグレーション用配列対応 ＆ 排他ロック＋リアルタイム上位3件自動整理）
 function handleScoreSubmission(payload) {
-  const sheet = getOrCreateSheet();
-  const entries = Array.isArray(payload.entries) ? payload.entries : (payload.score !== undefined ? [payload] : []);
-  const now = new Date();
-  const nowIso = now.toISOString();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getOrCreateSheet();
+    const entries = Array.isArray(payload.entries) ? payload.entries : (payload.score !== undefined ? [payload] : []);
+    const now = new Date();
+    const nowIso = now.toISOString();
 
-  let addedCount = 0;
-  for (let i = 0; i < entries.length; i++) {
-    const it = entries[i];
-    if (!it || typeof it.score !== 'number' || it.score < 0) continue;
+    let addedCount = 0;
+    for (let i = 0; i < entries.length; i++) {
+      const it = entries[i];
+      if (!it || typeof Number(it.score) !== 'number' || Number(it.score) <= 0) continue;
 
-    // 不正スコアの簡易ガード（999,999点超え等は除外）
-    if (it.score > 999999) continue;
+      // 不正スコアの簡易ガード（999,999点超え等は除外）
+      if (Number(it.score) > 999999) continue;
 
-    const id = it.id || ('lb_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6));
-    const internalUserId = String(it.internal_user_id || '').slice(0, 60);
-    const playerName = String(it.name || it.player_name || '名無し').slice(0, 16);
-    const playerTag = String(it.tag || '').slice(0, 10);
-    const score = Number(it.score);
-    const mode = String(it.mode || 'karei').toLowerCase();
-    const maxCombo = Number(it.maxCombo || 0);
-    const title = String(it.title || '見習い').slice(0, 30);
-    const playedAt = String(it.played_at || nowIso);
+      const id = it.id || ('lb_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6));
+      const internalUserId = String(it.internal_user_id || '').slice(0, 60);
+      const playerName = String(it.name || it.player_name || '名無し').slice(0, 16);
+      const playerTag = String(it.tag || '').slice(0, 10);
+      const score = Number(it.score);
+      const mode = String(it.mode || 'karei').toLowerCase();
+      const maxCombo = Number(it.maxCombo || 0);
+      const title = String(it.title || '見習い').slice(0, 30);
+      const playedAt = String(it.played_at || nowIso);
 
-    sheet.appendRow([
-      id, internalUserId, playerName, playerTag,
-      score, mode, maxCombo, title,
-      playedAt, nowIso, false // Deleted: false
-    ]);
-    addedCount++;
+      sheet.appendRow([
+        id, internalUserId, playerName, playerTag,
+        score, mode, maxCombo, title,
+        playedAt, nowIso, false // Deleted: false
+      ]);
+      addedCount++;
+    }
+
+    // 登録直後にリアルタイムで全5期間のモード別・個人上位3件から外れた超過行や0pt行を自動的に論理削除
+    let prunedCount = 0;
+    if (addedCount > 0) {
+      prunedCount = autoPruneSheetExcessScores(sheet, now.getTime());
+    }
+
+    return makeJsonResponse({
+      status: 'ok',
+      addedCount: addedCount,
+      prunedCount: prunedCount,
+      timestamp: Date.now()
+    });
+  } finally {
+    lock.releaseLock();
   }
-
-  return makeJsonResponse({
-    status: 'ok',
-    addedCount: addedCount,
-    timestamp: Date.now()
-  });
 }
 
 // スコア削除処理（本人確認: IDとinternal_user_idが一致するもののみ論理削除）
 function handleScoreDeletion(id, internalUserId) {
   if (!id) return makeJsonResponse({ status: 'error', message: 'Missing record id' });
-  const sheet = getOrCreateSheet();
-  const data = sheet.getDataRange().getValues();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getOrCreateSheet();
+    const data = sheet.getDataRange().getValues();
 
-  let deleted = false;
-  for (let i = 1; i < data.length; i++) {
-    const rowId = String(data[i][0]);
-    const rowUser = String(data[i][1]);
-    if (rowId === id) {
-      // ユーザーIDが指定されている場合は検証
-      if (!internalUserId || rowUser === internalUserId) {
-        sheet.getRange(i + 1, 11).setValue(true); // Deleted = true
-        deleted = true;
+    let deleted = false;
+    for (let i = 1; i < data.length; i++) {
+      const rowId = String(data[i][0]);
+      const rowUser = String(data[i][1]);
+      if (rowId === id) {
+        if (!internalUserId || rowUser === internalUserId) {
+          sheet.getRange(i + 1, 11).setValue(true); // Deleted = true
+          deleted = true;
+        }
       }
     }
-  }
 
-  return makeJsonResponse({ status: deleted ? 'ok' : 'not_found', deleted: deleted });
+    return makeJsonResponse({ status: deleted ? 'ok' : 'not_found', deleted: deleted });
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 // 日本標準時 (JST: UTC+9) での暦期間境界算出 (うるう年計算対応)
@@ -296,11 +315,146 @@ function getPeriodBoundsJST(period, refNowMs) {
   return { startMs: -Infinity, endMs: Infinity };
 }
 
-// ランキング抽出＆集計（5期間の暦境界フィルタ ＆ 各期間・各モード・1プレイヤー上位3件制御）
+// 多言語の匿名デフォルト名判定
+function isAnonymousNameGAS(rawName) {
+  const clean = String(rawName || '').trim().toLowerCase();
+  return !clean || clean === '名無し' || clean === 'anonymous' || clean === 'unnamed' || clean === '이름 없음' || clean === '未命名' || clean === 'ゲスト' || clean === 'guest';
+}
+
+// 同一端末で「名無し」と「名前付き(1種類)」が混在した場合も同一ユーザーとして認識するリゾルバ
+function buildUserKeyResolverGAS(entries) {
+  const uidNames = {};
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    const uid = String(e.internal_user_id || '').trim();
+    const cleanName = String(e.name || '').trim();
+    if (uid && !isAnonymousNameGAS(cleanName)) {
+      if (!uidNames[uid]) uidNames[uid] = {};
+      uidNames[uid][cleanName.toLowerCase()] = true;
+    }
+  }
+  return function(e) {
+    const uid = String(e.internal_user_id || '').trim();
+    const cleanName = String(e.name || '').trim();
+    if (!isAnonymousNameGAS(cleanName)) {
+      return 'name:' + cleanName.toLowerCase();
+    }
+    if (uid && uidNames[uid]) {
+      const names = Object.keys(uidNames[uid]);
+      if (names.length === 1) return 'name:' + names[0];
+    }
+    return 'anon:' + String(uid || e.tag || e.id || 'unknown');
+  };
+}
+
+// リストを (モード別 または 全モード合算) × ユーザーごとに上位3件へ集約（同スコアは最新日時優先）
+function selectTop3EntriesGAS(entries, groupByMode) {
+  const resolveUserKey = buildUserKeyResolverGAS(entries);
+  const playerMap = {};
+  const seenIds = {};
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    if (!e || Number(e.score) <= 0) continue;
+    if (e.id) {
+      if (seenIds[e.id]) continue;
+      seenIds[e.id] = true;
+    }
+    const modePrefix = groupByMode ? String(e.mode || 'karei') : 'all';
+    const key = modePrefix + '::' + resolveUserKey(e);
+    if (!playerMap[key]) playerMap[key] = [];
+    playerMap[key].push(e);
+  }
+
+  const result = [];
+  Object.keys(playerMap).forEach(function(key) {
+    const list = playerMap[key];
+    list.sort(function(a, b) {
+      return b.score - a.score || (b.played_time || 0) - (a.played_time || 0);
+    });
+    const seenScores = {};
+    const deduped = [];
+    for (let i = 0; i < list.length; i++) {
+      const s = String(list[i].score);
+      if (seenScores[s]) continue;
+      seenScores[s] = true;
+      deduped.push(list[i]);
+    }
+    for (let j = 0; j < Math.min(3, deduped.length); j++) {
+      result.push(deduped[j]);
+    }
+  });
+
+  result.sort(function(a, b) {
+    return b.score - a.score || (b.played_time || 0) - (a.played_time || 0);
+  });
+  return result;
+}
+
+// スコア送信時に全5期間すべての派閥別上位3件から外れた古い超過行・0pt行をシート上で自動的に論理削除
+function autoPruneSheetExcessScores(sheet, nowMs) {
+  const rows = sheet.getDataRange().getValues();
+  if (rows.length <= 1) return 0;
+
+  const activeEntries = [];
+  const zeroScoreRowIndices = [];
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    if (!!r[10]) continue; // 既に Deleted=true
+    const score = Number(r[4]) || 0;
+    if (score <= 0) {
+      zeroScoreRowIndices.push(i + 1);
+      continue;
+    }
+    const playedAtStr = r[8] || r[9];
+    const playedTime = new Date(playedAtStr).getTime();
+    activeEntries.push({
+      rowIndex1Based: i + 1,
+      id: String(r[0] || ''),
+      internal_user_id: String(r[1] || ''),
+      name: String(r[2] || ''),
+      tag: String(r[3] || ''),
+      score: score,
+      mode: String(r[5] || 'karei').toLowerCase(),
+      played_time: isNaN(playedTime) ? 0 : playedTime
+    });
+  }
+
+  const periods = ['all', 'yearly', 'monthly', 'weekly', 'daily'];
+  const keptRowSet = {};
+  for (let pIdx = 0; pIdx < periods.length; pIdx++) {
+    const p = periods[pIdx];
+    const b = getPeriodBoundsJST(p, nowMs);
+    const subset = p === 'all'
+      ? activeEntries
+      : activeEntries.filter(function(e) {
+          return e.played_time > 0 && e.played_time >= b.startMs && e.played_time <= b.endMs;
+        });
+    const top3PerMode = selectTop3EntriesGAS(subset, true);
+    for (let k = 0; k < top3PerMode.length; k++) {
+      keptRowSet[top3PerMode[k].rowIndex1Based] = true;
+    }
+  }
+
+  let pruned = 0;
+  for (let z = 0; z < zeroScoreRowIndices.length; z++) {
+    sheet.getRange(zeroScoreRowIndices[z], 11).setValue(true);
+    pruned++;
+  }
+  for (let a = 0; a < activeEntries.length; a++) {
+    const rowNum = activeEntries[a].rowIndex1Based;
+    if (!keptRowSet[rowNum]) {
+      sheet.getRange(rowNum, 11).setValue(true);
+      pruned++;
+    }
+  }
+  return pruned;
+}
+
+// ランキング抽出＆集計（5期間の暦境界フィルタ ＆ 「全モード」でも各派閥でも1プレイヤー上位3件に厳格制御）
 function queryRankings(mode, period, limit) {
   const sheet = getOrCreateSheet();
   const rows = sheet.getDataRange().getValues();
-  if (rows.length <= 1) return { rankings: [], deletedIds: [] };
+  if (rows.length <= 1) return { rankings: [], perModeRankings: [], deletedIds: [] };
 
   const now = Date.now();
   const bounds = getPeriodBoundsJST(period, now);
@@ -316,6 +470,9 @@ function queryRankings(mode, period, limit) {
       continue;
     }
 
+    const score = Number(r[4]) || 0;
+    if (score <= 0) continue;
+
     const rowMode = String(r[5] || '').toLowerCase();
     if (mode !== 'all' && rowMode !== mode) continue;
 
@@ -330,7 +487,7 @@ function queryRankings(mode, period, limit) {
       internal_user_id: String(r[1]),
       name: String(r[2]),
       tag: String(r[3]),
-      score: Number(r[4]) || 0,
+      score: score,
       mode: rowMode,
       maxCombo: Number(r[6]) || 0,
       title: String(r[7]),
@@ -340,43 +497,14 @@ function queryRankings(mode, period, limit) {
     });
   }
 
-  // 当該期間内における各モード(karei / hirame / hirai) × プレイヤーごとにハイスコア順（同スコアは最新優先）で上位3件のみ保持
-  const playerMap = {};
-  const seenIds = {};
-  for (let i = 0; i < validEntries.length; i++) {
-    const e = validEntries[i];
-    if (e.id) {
-      if (seenIds[e.id]) continue;
-      seenIds[e.id] = true;
-    }
-    const cleanName = String(e.name || '').trim();
-    const isAnon = !cleanName || cleanName === '名無し' || cleanName === 'Anonymous';
-    const userKey = isAnon
-      ? ('anon:' + String(e.internal_user_id || e.tag || e.id || 'unknown'))
-      : ('name:' + cleanName.toLowerCase());
-    const key = String(e.mode || 'karei') + '::' + userKey;
-    if (!playerMap[key]) playerMap[key] = [];
-    playerMap[key].push(e);
-  }
+  // 各派閥ごとの上位3件（クライアントの派閥別ローカルキャッシュ補完用）
+  const perModeTop3 = selectTop3EntriesGAS(validEntries, true);
+  // 表示カテゴリ用の上位3件（mode === 'all' [全モード] のときは全派閥合算で1人上位3件に制限！）
+  const displayTop3 = (mode === 'all') ? selectTop3EntriesGAS(validEntries, false) : perModeTop3;
 
-  const result = [];
-  Object.keys(playerMap).forEach(key => {
-    const list = playerMap[key];
-    list.sort((a, b) => b.score - a.score || (b.played_time || 0) - (a.played_time || 0));
-    const seenScores = {};
-    const deduped = [];
-    for (let i = 0; i < list.length; i++) {
-      const s = String(list[i].score);
-      if (seenScores[s]) continue;
-      seenScores[s] = true;
-      deduped.push(list[i]);
-    }
-    result.push(...deduped.slice(0, 3));
-  });
-
-  result.sort((a, b) => b.score - a.score || (b.played_time || 0) - (a.played_time || 0));
   return {
-    rankings: result.slice(0, limit),
+    rankings: displayTop3.slice(0, limit),
+    perModeRankings: mode === 'all' ? perModeTop3.slice(0, limit * 3) : undefined,
     deletedIds: deletedIds
   };
 }

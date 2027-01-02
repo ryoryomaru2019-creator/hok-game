@@ -16,7 +16,7 @@ export function getDeletedRankingIds() {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.DELETED_IDS);
     if (raw) return new Set(JSON.parse(raw));
-  } catch (e) {}
+  } catch (e) { }
   return new Set();
 }
 
@@ -29,7 +29,7 @@ export function addDeletedRankingIds(ids) {
     const set = getDeletedRankingIds();
     ids.forEach(id => { if (id) set.add(id); });
     localStorage.setItem(STORAGE_KEYS.DELETED_IDS, JSON.stringify(Array.from(set)));
-  } catch (e) {}
+  } catch (e) { }
 }
 
 // デフォルトのオンラインランキングAPI URL（管理画面でいつでも変更・設定可能）
@@ -52,7 +52,7 @@ export function getOnlineRankingApiUrl() {
         return parsed.onlineRankingApiUrl.trim();
       }
     }
-  } catch (e) {}
+  } catch (e) { }
   return DEFAULT_ONLINE_RANKING_API_URL;
 }
 
@@ -190,14 +190,64 @@ export function isTimestampInPeriod(ts, period = 'all', refNowMs = Date.now()) {
   return ts >= startMs && ts <= endMs;
 }
 
+const ANONYMOUS_PLAYER_NAMES = new Set([
+  '', '名無し', 'anonymous', 'unnamed', '이름 없음', '未命名', 'ゲスト', 'guest'
+]);
+
 /**
- * 各カテゴリ(mode) × 各ユーザーごとに「自己記録上位3件」だけを保持する共通ロジック
+ * 匿名（デフォルト名）プレイヤーかどうか判定（多言語対応）
+ */
+export function isAnonymousPlayerName(rawName) {
+  const clean = (rawName || '').toString().trim().toLowerCase();
+  return ANONYMOUS_PLAYER_NAMES.has(clean);
+}
+
+/**
+ * リスト内の各エントリーに対する正規化ユーザー識別キーを構築
+ * - 名前付きプレイヤーは表示名単位で集約（別端末からの同名プレイでも3件を超えない）
+ * - 同一 internal_user_id で「名無し」と「名前付き(1種類)」が混在する場合は同一人物として集約（自分の記録が4件以上並ぶのを防止）
+ * - 匿名プレイヤー同士は internal_user_id / tag 単位で区別
+ */
+export function buildCanonicalUserKeyResolver(list) {
+  const uidToNamedSet = new Map();
+  if (Array.isArray(list)) {
+    for (const item of list) {
+      if (!item) continue;
+      const uid = (item.internal_user_id || '').toString().trim();
+      const cleanName = (item.name || '').toString().trim();
+      if (uid && !isAnonymousPlayerName(cleanName)) {
+        if (!uidToNamedSet.has(uid)) uidToNamedSet.set(uid, new Set());
+        uidToNamedSet.get(uid).add(cleanName.toLowerCase());
+      }
+    }
+  }
+
+  return (item) => {
+    const uid = (item?.internal_user_id || '').toString().trim();
+    const cleanName = (item?.name || '').toString().trim();
+    const isAnon = isAnonymousPlayerName(cleanName);
+    if (!isAnon) {
+      return `name:${cleanName.toLowerCase()}`;
+    }
+    if (uid && uidToNamedSet.has(uid) && uidToNamedSet.get(uid).size === 1) {
+      const singleName = Array.from(uidToNamedSet.get(uid))[0];
+      return `name:${singleName}`;
+    }
+    return `anon:${(uid || item?.tag || item?.id || 'unknown').toString().trim()}`;
+  };
+}
+
+/**
+ * 各カテゴリ × 各ユーザーごとに「自己記録上位3件」だけを保持する共通ロジック
+ * - groupByMode=true  (各派閥モード別保存・派閥タブ表示時): カレイ派・ヒラメ派・ヒライ派それぞれ1人最大3件
+ * - groupByMode=false (「🌐 全モード」タブ表示時): 全派閥合算の中でも1人最大3件に制限（同一ユーザーが4〜9件並ぶのを防止）
  * - 同スコアの場合は最新(タイムスタンプが大きい方)で上書き更新
  * - 4件目以降の記録は removed として返す
  */
-export function enforceTop3PerUserPerMode(list, maxPerUserMode = 3) {
+export function enforceTop3PerUserPerMode(list, maxPerUserMode = 3, { groupByMode = true } = {}) {
   if (!Array.isArray(list)) return { kept: [], removed: [] };
 
+  const resolveUserKey = buildCanonicalUserKeyResolver(list);
   const groups = new Map();
   const seenIds = new Set();
   const removed = [];
@@ -210,13 +260,10 @@ export function enforceTop3PerUserPerMode(list, maxPerUserMode = 3) {
       }
       seenIds.add(item.id);
     }
-    const modeKey = (item.mode || 'karei').toString().trim().toLowerCase();
-    const cleanName = (item.name || '').toString().trim();
-    const isAnonymous = !cleanName || cleanName === '名無し' || cleanName === 'Anonymous';
-    // 名前付きユーザーは同一プレイヤーとしてモード別に上位3件へ集約（匿名ユーザーはID/タグ単位で区別）
-    const userKey = isAnonymous
-      ? `anon:${(item.internal_user_id || item.tag || item.id || 'unknown').toString().trim()}`
-      : `name:${cleanName.toLowerCase()}`;
+    const modeKey = groupByMode
+      ? (item.mode || 'karei').toString().trim().toLowerCase()
+      : 'all';
+    const userKey = resolveUserKey(item);
     const groupKey = `${modeKey}::${userKey}`;
     if (!groups.has(groupKey)) groups.set(groupKey, []);
     groups.get(groupKey).push(item);
@@ -338,7 +385,7 @@ export function mergeOnlineEntriesToLocal(onlineEntries, { period = 'all', mode 
     let localList = [];
     const raw = localStorage.getItem('hirame_leaderboard');
     if (raw) {
-      try { localList = JSON.parse(raw); } catch (e) {}
+      try { localList = JSON.parse(raw); } catch (e) { }
     }
     if (!Array.isArray(localList)) localList = [];
 
@@ -469,7 +516,7 @@ export async function migrateLocalScoresToOnline() {
         const res = await fetch(`${apiUrl}${sep}action=submit&data=${encoded}`, { method: 'GET', mode: 'cors' });
         const data = await res.json();
         if (data && data.status === 'ok') success = true;
-      } catch (getErr) {}
+      } catch (getErr) { }
     }
 
     if (success) {
@@ -498,7 +545,7 @@ export function clearRankingResponseCache() {
         localStorage.removeItem(k);
       }
     });
-  } catch (e) {}
+  } catch (e) { }
 }
 
 /**
@@ -517,9 +564,9 @@ export async function submitScoreToOnline(entry) {
     clearRankingResponseCache();
     // 送信直後にデイリー・総合の最新世界ランキングをバックグラウンド取得してローカルに統合
     Promise.all([
-      fetchOnlineLeaderboard('daily', 'all').catch(() => {}),
-      fetchOnlineLeaderboard('all', 'all').catch(() => {})
-    ]).catch(() => {});
+      fetchOnlineLeaderboard('daily', 'all').catch(() => { }),
+      fetchOnlineLeaderboard('all', 'all').catch(() => { })
+    ]).catch(() => { });
   };
 
   try {
@@ -589,28 +636,42 @@ export async function fetchOnlineLeaderboard(period = 'all', mode = 'all', fallb
 
       const now = Date.now();
       const deletedIds = getDeletedRankingIds();
-      // ユーザー削除済みIDの除外 & ID重複排除 & 暦境界の厳格チェック
-      const rawUnique = [];
-      const seenIds = new Set();
-      for (const item of data.rankings) {
-        if (!item) continue;
-        if (item.id && (deletedIds.has(item.id) || seenIds.has(item.id))) continue;
-        const ts = getRankingTimestamp(item);
-        if (period !== 'all' && !isTimestampInPeriod(ts, period, now)) continue;
-        if (item.id) seenIds.add(item.id);
-        rawUnique.push(item);
-      }
+      // サーバーが全モード用の派閥別Top3 (perModeRankings) を返した場合はローカル同期用にそちらを活用
+      const sourceForStorage = Array.isArray(data.perModeRankings) && data.perModeRankings.length > 0
+        ? data.perModeRankings
+        : data.rankings;
 
-      // 当該期間内における各カテゴリ×各ユーザーごとの自己記録上位3件のみ保持（同スコアは最新優先）
-      const { kept: uniqueList } = enforceTop3PerUserPerMode(rawUnique, 3);
+      const filterValidItems = (arr) => {
+        const out = [];
+        const seen = new Set();
+        for (const item of arr) {
+          if (!item || typeof Number(item.score) !== 'number' || Number(item.score) <= 0) continue;
+          if (item.id && (deletedIds.has(item.id) || seen.has(item.id))) continue;
+          if (mode && mode !== 'all' && String(item.mode || '').toLowerCase() !== mode) continue;
+          const ts = getRankingTimestamp(item);
+          if (period !== 'all' && !isTimestampInPeriod(ts, period, now)) continue;
+          if (item.id) seen.add(item.id);
+          out.push(item);
+        }
+        return out;
+      };
 
-      // オンラインの最新レコードでローカルストレージ (hirame_leaderboard) を期間保護付きで更新
-      mergeOnlineEntriesToLocal(uniqueList, {
+      const rawDisplaySource = filterValidItems(data.rankings);
+      const rawStorageSource = filterValidItems(sourceForStorage);
+
+      // ストレージ保持用は派閥別(karei/hirame/hiraiそれぞれ3件)で保存し、派閥タブ切替時の欠落を防止
+      const { kept: perModeKept } = enforceTop3PerUserPerMode(rawStorageSource, 3, { groupByMode: true });
+      mergeOnlineEntriesToLocal(perModeKept, {
         period,
         mode,
         authoritative: true,
         forceRefresh,
         deletedIdsFromServer: serverDeletedIds
+      });
+
+      // 表示用: 「🌐 全モード (mode === 'all')」のときも1ユーザー最大3件に厳格制限（派閥別タブはその派閥内で1ユーザー最大3件）
+      const { kept: uniqueList } = enforceTop3PerUserPerMode(rawDisplaySource, 3, {
+        groupByMode: Boolean(mode && mode !== 'all')
       });
 
       // キャッシュ更新
@@ -620,7 +681,7 @@ export async function fetchOnlineLeaderboard(period = 'all', mode = 'all', fallb
           timestamp: now,
           rankings: uniqueList
         }));
-      } catch (e) {}
+      } catch (e) { }
       return uniqueList;
     }
   } catch (err) {
@@ -637,7 +698,7 @@ export async function fetchOnlineLeaderboard(period = 'all', mode = 'all', fallb
           if (validCached.length > 0) return validCached;
         }
       }
-    } catch (e) {}
+    } catch (e) { }
   }
 
   return fallbackList;
@@ -656,7 +717,7 @@ export async function deleteScoreFromOnline(id, internalUserId) {
           localStorage.removeItem(k);
         }
       });
-    } catch (e) {}
+    } catch (e) { }
   }
   const apiUrl = getOnlineRankingApiUrl();
   if (!apiUrl || !id) return false;

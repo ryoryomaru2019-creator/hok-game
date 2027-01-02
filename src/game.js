@@ -2607,6 +2607,9 @@ export class Game {
 
     // 5期間（総合・年間・マンスリー・ウィークリー・デイリー）の暦境界 ＆ モード別フィルタリング
     const filtered = list.filter(item => {
+      if (!item || typeof Number(item.score) !== 'number' || Number(item.score) <= 0) {
+        return false;
+      }
       if (item.id && deletedIds.has(item.id)) {
         return false;
       }
@@ -2630,8 +2633,10 @@ export class Game {
       return isTimestampInPeriod(ts, period, now);
     });
 
-    // 当該期間内における各カテゴリ×各ユーザーごとに自己記録上位3件のみ表示（同スコアは最新優先）
-    return enforceTop3PerUserPerMode(filtered, 3).kept;
+    // 表示カテゴリごとに各ユーザー自己記録上位3件のみ表示（「🌐 全モード」でも1人最大3件、各派閥タブではその派閥の上位3件）
+    return enforceTop3PerUserPerMode(filtered, 3, {
+      groupByMode: Boolean(mode && mode !== 'all')
+    }).kept;
   }
 
   // ユーザー自身によるランキング記録削除
